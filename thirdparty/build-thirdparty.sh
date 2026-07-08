@@ -1734,6 +1734,28 @@ build_benchgen() {
     ${CMAKE_CMD} --install build
 }
 
+# fluss-cpp
+build_fluss_cpp() {
+    check_if_source_exist ${FLUSS_CPP_SOURCE}
+    cd ${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}
+
+    local fluss_build_dir="${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}/bindings/cpp/build"
+    local fluss_target_dir="${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}/target"
+    ${CMAKE_CMD} -G "${CMAKE_GENERATOR}" -DCMAKE_BUILD_TYPE=Release \
+        -DFLUSS_ENABLE_TESTING=OFF \
+        -DFLUSS_CPP_DEP_MODE=system \
+        -DFLUSS_CPP_ARROW_SYSTEM_ROOT="${TP_INSTALL_DIR}" \
+        -DFLUSS_PROTOC_EXECUTABLE="${TP_INSTALL_DIR}/bin/protoc" \
+        -DCARGO_TARGET_DIR="${fluss_target_dir}" \
+        -S bindings/cpp -B "${fluss_build_dir}"
+    ${CMAKE_CMD} --build "${fluss_build_dir}" --target fluss_cpp -j "${PARALLEL}"
+
+    mkdir -p "${TP_INCLUDE_DIR}/fluss" "${TP_LIB_DIR}"
+    cp bindings/cpp/include/fluss.hpp "${TP_INCLUDE_DIR}/fluss/fluss.hpp"
+    cp "${fluss_build_dir}/libfluss_cpp.a" "${TP_LIB_DIR}/libfluss_cpp.a"
+    cp "${fluss_target_dir}/release/libfluss_cpp.a" "${TP_LIB_DIR}/libfluss_cpp_rust.a"
+}
+
 # restore cxxflags/cppflags/cflags to default one
 restore_compile_flags() {
     # c preprocessor flags

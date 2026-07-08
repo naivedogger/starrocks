@@ -63,6 +63,11 @@ md5sum_func() {
     local DESC_DIR=$2
     local MD5SUM=$3
 
+    if [ -z "$MD5SUM" ]; then
+       echo "Warn: md5sum for $FILENAME is not configured; skipping checksum verification"
+       return 0
+    fi
+
     if [ "$md5sum_bin" == "" ]; then
        return 0
     else
@@ -722,6 +727,17 @@ if [[ -d $TP_SOURCE_DIR/$ARROW_SOURCE ]] ; then
     fi
     cd -
     echo "Finished patching $ARROW_SOURCE"
+fi
+
+# patch Fluss C++ SDK for StarRocks' static Arrow thirdparty build
+if [[ -d $TP_SOURCE_DIR/$FLUSS_CPP_SOURCE ]] ; then
+    cd $TP_SOURCE_DIR/$FLUSS_CPP_SOURCE
+    if [ ! -f $PATCHED_MARK ] && [ $FLUSS_CPP_SOURCE = "fluss-rust-0.2.0" ] ; then
+        patch -p1 < $TP_PATCH_DIR/fluss-rust-0.2.0-arrow-static.patch
+        touch $PATCHED_MARK
+    fi
+    cd -
+    echo "Finished patching $FLUSS_CPP_SOURCE"
 fi
 
 # patch bzip

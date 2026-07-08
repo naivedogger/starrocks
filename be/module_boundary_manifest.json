@@ -918,6 +918,36 @@
       "remediation": "Keep ConnectorMySQL limited to MySQL read-side scan and scanner logic; move registration into ConnectorBootstrap and avoid pulling Connector, storage, service, or full Exec code into the connector library."
     },
     {
+      "id": "connectorfluss",
+      "doc_label": "ConnectorFluss",
+      "summary": "Fluss connector implementation above connector contracts without registry composition, storage, service, or full Exec coupling.",
+      "agents_path": "be/src/connector/fluss/AGENTS.md",
+      "owned_targets": ["ConnectorFluss"],
+      "owned_roots": ["be/src/connector/fluss"],
+      "allowed_include_prefixes": [
+        "connector/fluss/",
+        "connector/connector.h",
+        "connector/data_source.h",
+        "connector/data_source_provider.h",
+        "runtime/",
+        "column/",
+        "types/",
+        "common/",
+        "base/",
+        "gutil/",
+        "gen_cpp/"
+      ],
+      "forbidden_include_prefixes": ["exec/", "storage/", "service/", "http/", "cache/", "util/"],
+      "forbidden_includes": [
+        "connector/connector_registry.h",
+        "exec/exec_env.h"
+      ],
+      "allowed_target_deps": ["ConnectorPrimitive", "Runtime", "ChunkCore", "ColumnCore", "Types", "Common", "Base", "Gutil", "StarRocksGen"],
+      "allowed_test_targets": ["connector_fluss_test"],
+      "allowed_test_link_deps": ["ConnectorFluss", "ConnectorPrimitive", "Runtime", "ChunkCore", "ColumnCore", "Types", "Common", "Base", "Gutil", "StarRocksGen"],
+      "remediation": "Keep ConnectorFluss limited to Fluss read-side scan logic; move registration into ConnectorBootstrap and avoid pulling Connector, storage, service, or full Exec code into the connector library."
+    },
+    {
       "id": "connectorbootstrap",
       "doc_label": "ConnectorBootstrap",
       "summary": "Connector-layer bootstrap for split connector libraries that install into the default registry without depending on the legacy built-in registry.",
@@ -927,6 +957,7 @@
         "connector/connector_bootstrap.h",
         "connector/benchmark/",
         "connector/elasticsearch/",
+        "connector/fluss/",
         "connector/mysql/",
         "connector/connector.h",
         "connector/connector_registry.h",
@@ -940,7 +971,7 @@
         "connector/builtin_connector_registry.h",
         "exec/exec_env.h"
       ],
-      "allowed_target_deps": ["Connector", "ConnectorBenchmark", "ConnectorElasticsearch", "ConnectorMySQL", "ConnectorPrimitive", "Common", "Base", "Gutil", "StarRocksGen"],
+      "allowed_target_deps": ["Connector", "ConnectorBenchmark", "ConnectorElasticsearch", "ConnectorFluss", "ConnectorMySQL", "ConnectorPrimitive", "Common", "Base", "Gutil", "StarRocksGen"],
       "remediation": "Keep split connector bootstrap independent from ConnectorBuiltinRegistry; add newly split connector libraries here and let service-level startup compose legacy registry plus this bootstrap."
     },
     {
@@ -1144,6 +1175,7 @@
         "Connector",
         "ConnectorBenchmark",
         "ConnectorElasticsearch",
+        "ConnectorFluss",
         "ConnectorMySQL",
         "ConnectorBootstrap",
         "ConnectorBuiltinRegistry",

@@ -80,7 +80,7 @@ public class Table extends MetaObject implements Writable, GsonPostProcessable, 
     //   1.2 Cloud native: LAKE, LAKE_MATERIALIZED_VIEW
     // 2. System table: SCHEMA
     // 3. View: INLINE_VIEW, VIEW
-    // 4. External table: MYSQL, OLAP_EXTERNAL, BROKER, ELASTICSEARCH, HIVE, ICEBERG, HUDI, ODBC, JDBC, BENCHMARK
+    // 4. External table: MYSQL, OLAP_EXTERNAL, BROKER, ELASTICSEARCH, HIVE, ICEBERG, HUDI, ODBC, JDBC, BENCHMARK, FLUSS
     public enum TableType {
         @SerializedName("MYSQL")
         MYSQL,
@@ -130,6 +130,8 @@ public class Table extends MetaObject implements Writable, GsonPostProcessable, 
         KUDU,
         @SerializedName("BENCHMARK")
         BENCHMARK,
+        @SerializedName("FLUSS")
+        FLUSS,
         @SerializedName("HIVE_VIEW")
         HIVE_VIEW,
         @SerializedName("ICEBERG_VIEW")
@@ -450,6 +452,10 @@ public class Table extends MetaObject implements Writable, GsonPostProcessable, 
 
     public boolean isBenchmarkTable() {
         return type == TableType.BENCHMARK;
+    }
+
+    public boolean isFlussTable() {
+        return type == TableType.FLUSS;
     }
 
     public boolean isLanceTable() {

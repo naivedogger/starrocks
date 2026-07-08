@@ -1,0 +1,15 @@
+diff --git a/bindings/cpp/CMakeLists.txt b/bindings/cpp/CMakeLists.txt
+index 0000000..0000000 100644
+--- a/bindings/cpp/CMakeLists.txt
++++ b/bindings/cpp/CMakeLists.txt
+@@ -108,6 +108,10 @@ if (FLUSS_CPP_DEP_MODE STREQUAL "system")
+ 
+     find_package(Arrow REQUIRED)
+ 
++    if (TARGET Arrow::arrow_static AND NOT TARGET Arrow::arrow_shared)
++        add_library(Arrow::arrow_shared ALIAS Arrow::arrow_static)
++    endif()
++
+     if (DEFINED Arrow_VERSION AND Arrow_VERSION AND NOT Arrow_VERSION VERSION_EQUAL FLUSS_CPP_ARROW_VERSION)
+         message(WARNING
+             "Arrow version (${Arrow_VERSION}) does not match Fluss baseline "

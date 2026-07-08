@@ -275,6 +275,16 @@ starrocks_resolve_thirdparty_library(ARROW_LIBRARY libarrow.a)
 add_library(arrow STATIC IMPORTED)
 set_target_properties(arrow PROPERTIES IMPORTED_LOCATION ${ARROW_LIBRARY})
 
+if (WITH_CONNECTOR_FLUSS)
+    starrocks_resolve_thirdparty_library(FLUSS_CPP_LIBRARY libfluss_cpp.a)
+    add_library(fluss_cpp STATIC IMPORTED)
+    set_target_properties(fluss_cpp PROPERTIES IMPORTED_LOCATION ${FLUSS_CPP_LIBRARY})
+
+    starrocks_resolve_thirdparty_library(FLUSS_CPP_RUST_LIBRARY libfluss_cpp_rust.a)
+    add_library(fluss_cpp_rust STATIC IMPORTED)
+    set_target_properties(fluss_cpp_rust PROPERTIES IMPORTED_LOCATION ${FLUSS_CPP_RUST_LIBRARY})
+endif()
+
 starrocks_resolve_thirdparty_library(PARQUET_LIBRARY libparquet.a)
 add_library(parquet STATIC IMPORTED)
 set_target_properties(parquet PROPERTIES IMPORTED_LOCATION ${PARQUET_LIBRARY})

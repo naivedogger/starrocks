@@ -62,6 +62,26 @@ if (WITH_CONNECTOR_MYSQL)
     set_target_properties(connector_mysql_test PROPERTIES COMPILE_FLAGS "-fno-access-control")
 endif()
 
+if (WITH_CONNECTOR_FLUSS)
+    set(CONNECTOR_FLUSS_TEST_LINK_LIBS
+        ConnectorFluss
+        ${STARROCKS_DEPENDENCIES}
+        ${STARROCKS_STATIC_LINK_LIBS}
+        ${WL_LINK_DYNAMIC} ${STARROCKS_SYSTEM_LINK_LIBS} ${WRAP_LINKER_FLAGS}
+        ${WL_START_GROUP}
+        gmock
+        gtest
+        ${WL_END_GROUP}
+    )
+
+    add_executable(connector_fluss_test
+            ${BE_TEST_MACOS_LINK_STUBS}
+            fluss/fluss_connector_test.cpp
+    )
+    target_link_libraries(connector_fluss_test ${CONNECTOR_FLUSS_TEST_LINK_LIBS} gtest_main)
+    set_target_properties(connector_fluss_test PROPERTIES COMPILE_FLAGS "-fno-access-control")
+endif()
+
 if (WITH_CONNECTOR_BENCHMARK)
     set(CONNECTOR_BENCHMARK_TEST_LINK_LIBS
         ConnectorBenchmark

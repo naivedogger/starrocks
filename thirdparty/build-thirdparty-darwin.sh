@@ -2105,6 +2105,101 @@ build_arrow() {
     sync_lib64_links
 }
 
+build_fluss_cpp() {
+    if [[ -f "${TP_INSTALL_DIR}/lib/libfluss_cpp.a" && -f "${TP_INSTALL_DIR}/lib/libfluss_cpp_rust.a" \
+          && -f "${TP_INCLUDE_DIR}/fluss/fluss.hpp" ]]; then
+        return 0
+    fi
+
+    check_if_source_exist "${FLUSS_CPP_SOURCE}"
+    if [[ ! -f "${TP_INSTALL_DIR}/lib/libarrow.a" || ! -f "${TP_INSTALL_DIR}/lib/cmake/Arrow/ArrowConfig.cmake" ]]; then
+        build_arrow
+    fi
+
+    cd "${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}"
+
+    local fluss_build_dir="${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}/bindings/cpp/build"
+    local fluss_target_dir="${TP_SOURCE_DIR}/${FLUSS_CPP_SOURCE}/target"
+    local fluss_proto="crates/fluss/proto/FlussApi.proto"
+    local fluss_proto_src
+    rm -rf "${fluss_build_dir}"
+    mkdir -p "${fluss_build_dir}"
+
+    # The fluss-rust source archive used by StarRocks may contain macOS AppleDouble
+    # sidecar files (._*) and may not contain the vendored protobuf file that the
+    # Rust build expects outside the upstream monorepo. Remove the sidecars so
+    # CMake's source globs don't try to compile them, and vendor FlussApi.proto
+    # from a local Fluss checkout when available.
+    find . -name '._*' -delete
+    if [[ ! -f "${fluss_proto}" ]]; then
+        for fluss_proto_src in \
+            "${TP_SOURCE_DIR}/fluss-rpc/src/main/proto/FlussApi.proto" \
+            "${STARROCKS_HOME}/../fluss-rpc/src/main/proto/FlussApi.proto" \
+            "${STARROCKS_HOME}/../fluss/fluss-rpc/src/main/proto/FlussApi.proto"; do
+            if [[ -f "${fluss_proto_src}" ]]; then
+                mkdir -p "$(dirname "${fluss_proto}")"
+                cp "${fluss_proto_src}" "${fluss_proto}"
+                break
+            fi
+        done
+        if [[ ! -f "${fluss_proto}" ]]; then
+            echo "FlussApi.proto is required to build fluss_cpp, but it was not found." >&2
+            echo "Expected a local Fluss checkout at ../fluss-rpc or ../fluss/fluss-rpc." >&2
+            exit 1
+        fi
+    fi
+
+    local fluss_cmake_prelude="${TP_DIR}/build/fluss-cmake-prelude.cmake"
+    mkdir -p "$(dirname "${fluss_cmake_prelude}")"
+    cat > "${fluss_cmake_prelude}" <<EOF
+set(CMAKE_POLICY_DEFAULT_CMP0144 NEW)
+set(Protobuf_INCLUDE_DIR "${TP_INCLUDE_DIR}" CACHE PATH "" FORCE)
+set(Protobuf_LIBRARY "${TP_INSTALL_DIR}/lib/libprotobuf.a" CACHE FILEPATH "" FORCE)
+set(Protobuf_PROTOC_EXECUTABLE "${TP_INSTALL_DIR}/bin/protoc" CACHE FILEPATH "" FORCE)
+set(PROTOBUF_PROTOC_EXECUTABLE "${TP_INSTALL_DIR}/bin/protoc" CACHE FILEPATH "" FORCE)
+set(LZ4_ROOT "${TP_INSTALL_DIR}" CACHE PATH "" FORCE)
+set(LZ4_INCLUDE_DIR "${TP_INCLUDE_DIR}/lz4" CACHE PATH "" FORCE)
+set(LZ4_LIB "${TP_INSTALL_DIR}/lib/liblz4.a" CACHE FILEPATH "" FORCE)
+find_package(Protobuf REQUIRED MODULE)
+if(NOT TARGET protobuf::libprotobuf)
+  add_library(protobuf::libprotobuf UNKNOWN IMPORTED)
+  set_target_properties(protobuf::libprotobuf PROPERTIES
+    IMPORTED_LOCATION "${TP_INSTALL_DIR}/lib/libprotobuf.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${TP_INCLUDE_DIR}")
+endif()
+if(NOT TARGET protobuf::libprotobuf-lite AND EXISTS "${TP_INSTALL_DIR}/lib/libprotobuf-lite.a")
+  add_library(protobuf::libprotobuf-lite UNKNOWN IMPORTED)
+  set_target_properties(protobuf::libprotobuf-lite PROPERTIES
+    IMPORTED_LOCATION "${TP_INSTALL_DIR}/lib/libprotobuf-lite.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${TP_INCLUDE_DIR}")
+endif()
+if(NOT TARGET protobuf::protoc)
+  add_executable(protobuf::protoc IMPORTED)
+  set_target_properties(protobuf::protoc PROPERTIES
+    IMPORTED_LOCATION "${TP_INSTALL_DIR}/bin/protoc")
+endif()
+EOF
+
+    "${CMAKE_CMD}" \
+        -G "${CMAKE_GENERATOR}" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PROJECT_INCLUDE="${fluss_cmake_prelude}" \
+        -DFLUSS_ENABLE_TESTING=OFF \
+        -DFLUSS_CPP_DEP_MODE=system \
+        -DFLUSS_CPP_ARROW_SYSTEM_ROOT="${TP_INSTALL_DIR}" \
+        -DFLUSS_PROTOC_EXECUTABLE="${TP_INSTALL_DIR}/bin/protoc" \
+        -DCARGO_TARGET_DIR="${fluss_target_dir}" \
+        -S bindings/cpp \
+        -B "${fluss_build_dir}"
+    "${CMAKE_CMD}" --build "${fluss_build_dir}" --target fluss_cpp -j "${PARALLEL}"
+
+    mkdir -p "${TP_INCLUDE_DIR}/fluss" "${TP_INSTALL_DIR}/lib"
+    cp bindings/cpp/include/fluss.hpp "${TP_INCLUDE_DIR}/fluss/fluss.hpp"
+    cp "${fluss_build_dir}/libfluss_cpp.a" "${TP_INSTALL_DIR}/lib/libfluss_cpp.a"
+    cp "${fluss_target_dir}/release/libfluss_cpp.a" "${TP_INSTALL_DIR}/lib/libfluss_cpp_rust.a"
+    sync_lib64_links
+}
+
 build_formula_librdkafka() {
     if [[ "${STARROCKS_USE_NIX_DEPS:-0}" == "1" ]]; then
         build_librdkafka
@@ -3150,6 +3245,9 @@ for package in "${packages[@]}"; do
             ;;
         arrow)
             build_arrow
+            ;;
+        fluss_cpp)
+            build_fluss_cpp
             ;;
         librdkafka)
             build_formula_librdkafka

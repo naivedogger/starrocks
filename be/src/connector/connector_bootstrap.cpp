@@ -28,6 +28,10 @@
 #include "connector/elasticsearch/es_connector.h"
 #endif
 
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+#include "connector/fluss/fluss_connector.h"
+#endif
+
 #ifdef STARROCKS_WITH_CONNECTOR_MYSQL
 #include "connector/mysql/mysql_connector.h"
 #endif
@@ -56,6 +60,9 @@ Status bootstrap_builtin_connectors() {
 #endif
 #ifdef STARROCKS_WITH_CONNECTOR_MYSQL
     install_if_absent<MySQLConnector>(registry, Connector::MYSQL);
+#endif
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+    install_if_absent<FlussConnector>(registry, Connector::FLUSS);
 #endif
     return Status::OK();
 }

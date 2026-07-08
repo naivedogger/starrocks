@@ -89,6 +89,7 @@ enum TPlanNodeType {
   FETCH_NODE,
   LOOKUP_NODE,
   BENCHMARK_SCAN_NODE,
+  FLUSS_SCAN_NODE,
   LAKE_CACHE_STATS_SCAN_NODE,
   ENFORCE_UNIQUE_ROW_LOCATOR_NODE
 }
@@ -484,6 +485,29 @@ struct TBenchmarkScanRange {
   2: optional i64 row_count
 }
 
+struct TFlussScanRange {
+  1: optional string bootstrap_servers
+  2: optional string database_name
+  3: optional string table_name
+  4: optional i64 table_id
+  5: optional i32 bucket_id
+  6: optional i64 partition_id
+  // -2 = earliest, -1 = latest. Other values are concrete Fluss offsets.
+  7: optional i64 start_offset
+  // For log scans, stop after this offset. The BE may trim the final Arrow batch.
+  8: optional i64 end_offset
+  9: optional list<string> projected_columns
+  10: optional i32 limit
+  // Primary-key changelog scans need record-mode conversion and are not handled by the Arrow batch path.
+  11: optional bool is_changelog
+  12: optional string security_protocol
+  13: optional string sasl_username
+  14: optional string sasl_password
+  // "batch" reads a bounded bucket snapshot; "log" reads Arrow log batches from start_offset.
+  15: optional string scan_mode
+  16: optional map<string, string> fluss_properties
+}
+
 struct TChangesScanNode {
     // no implementation, only used for placeholder in TPlanNode
 }
@@ -503,6 +527,8 @@ struct TScanRange {
   30: optional TBinlogScanRange binlog_scan_range
 
   40: optional TBenchmarkScanRange benchmark_scan_range
+
+  41: optional TFlussScanRange fluss_scan_range
 }
 
 struct TMySQLScanNode {
@@ -519,6 +545,24 @@ struct TBenchmarkScanNode {
   2: optional string db_name
   3: optional string table_name
   4: optional double scale_factor
+}
+
+struct TFlussScanNode {
+  1: optional Types.TTupleId tuple_id
+  2: optional string database_name
+  3: optional string table_name
+  4: optional string bootstrap_servers
+  5: optional list<string> projected_columns
+  6: optional i32 limit
+  7: optional bool is_changelog
+  8: optional map<string, string> fluss_properties
+  9: optional i64 table_id
+  10: optional i32 num_buckets
+  // "batch" reads bounded bucket snapshots; "log" reads Arrow log batches.
+  11: optional string scan_mode
+  12: optional string security_protocol
+  13: optional string sasl_username
+  14: optional string sasl_password
 }
 
 struct TFileScanNode {
@@ -1593,6 +1637,8 @@ struct TPlanNode {
   85: optional TCacheStatsScanNode cache_stats_scan_node;
 
   86: optional TEnforceUniqueRowLocatorNode enforce_unique_row_locator_node
+
+  87: optional TFlussScanNode fluss_scan_node;
 
   // just a placeholder
   150: optional TChangesScanNode changes_scan_node;

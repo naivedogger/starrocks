@@ -108,6 +108,40 @@ if (WITH_CONNECTOR_MYSQL)
     )
 endif()
 
+if (WITH_CONNECTOR_FLUSS)
+    ADD_BE_LIB(ConnectorFluss
+            fluss/fluss_arrow_converter.cpp
+            fluss/fluss_connector.cpp
+            fluss/fluss_data_source.cpp
+            fluss/fluss_data_source_provider.cpp
+    )
+
+    target_link_libraries(ConnectorFluss PUBLIC
+            ConnectorPrimitive
+            Runtime
+            ChunkCore
+            ColumnCore
+            Types
+            Common
+            Base
+            Gutil
+            StarRocksGen
+    )
+
+    target_link_libraries(ConnectorFluss PRIVATE
+            fluss_cpp
+            fluss_cpp_rust
+            arrow
+    )
+
+    if (APPLE)
+        target_link_libraries(ConnectorFluss PRIVATE
+                "-framework CoreFoundation"
+                "-framework Security"
+        )
+    endif()
+endif()
+
 if (WITH_CONNECTOR_BENCHMARK)
     ADD_BE_LIB(ConnectorBenchmark
             benchmark/benchmark_connector.cpp
@@ -166,6 +200,13 @@ if (WITH_CONNECTOR_MYSQL)
     target_compile_definitions(ConnectorBootstrap PRIVATE STARROCKS_WITH_CONNECTOR_MYSQL)
     target_link_libraries(ConnectorBootstrap PRIVATE
             ConnectorMySQL
+    )
+endif()
+
+if (WITH_CONNECTOR_FLUSS)
+    target_compile_definitions(ConnectorBootstrap PRIVATE STARROCKS_WITH_CONNECTOR_FLUSS)
+    target_link_libraries(ConnectorBootstrap PRIVATE
+            ConnectorFluss
     )
 endif()
 

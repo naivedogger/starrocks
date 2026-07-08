@@ -317,6 +317,12 @@ Status ExecFactory::create_vectorized_node(RuntimeState* state, ObjectPool* pool
         CREATE_NODE(ConnectorScanNode, pool, new_node, descs);
         return Status::OK();
     }
+    case TPlanNodeType::FLUSS_SCAN_NODE: {
+        TPlanNode new_node = tnode;
+        new_node.connector_scan_node = make_connector_scan_node(tnode, connector::Connector::FLUSS);
+        CREATE_NODE(ConnectorScanNode, pool, new_node, descs);
+        return Status::OK();
+    }
     case TPlanNodeType::ES_HTTP_SCAN_NODE: {
         TPlanNode new_node = tnode;
         new_node.connector_scan_node = make_connector_scan_node(tnode, connector::Connector::ES);

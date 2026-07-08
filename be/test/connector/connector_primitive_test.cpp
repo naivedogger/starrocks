@@ -39,6 +39,8 @@ TEST(ConnectorPrimitiveTest, ConnectorKeepsReadSideTypeContract) {
 
     ASSERT_EQ(ConnectorType::BENCHMARK, connector.connector_type());
     ASSERT_EQ("benchmark", Connector::BENCHMARK);
+    ASSERT_EQ("fluss", Connector::FLUSS);
+    ASSERT_EQ(ConnectorType::FLUSS, static_cast<ConnectorType>(10));
 }
 
 TEST(ConnectorPrimitiveTest, DefaultScanRangeConversionBuildsDynamicMorselQueue) {

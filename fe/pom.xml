@@ -96,6 +96,7 @@ under the License.
         <maven.surefire.plugin.version>3.2.5</maven.surefire.plugin.version>
         <bouncycastle.version>1.84</bouncycastle.version>
         <thrift.version>0.23.0</thrift.version>
+        <fluss.version>1.0-SNAPSHOT</fluss.version>
     </properties>
 
     <profiles>
@@ -510,6 +511,12 @@ under the License.
                         <artifactId>tomcat-annotations-api</artifactId>
                     </exclusion>
                 </exclusions>
+            </dependency>
+
+            <dependency>
+                <groupId>org.apache.fluss</groupId>
+                <artifactId>fluss-client</artifactId>
+                <version>${fluss.version}</version>
             </dependency>
 
             <!-- https://mvnrepository.com/artifact/org.apache.logging.log4j/log4j-api -->
