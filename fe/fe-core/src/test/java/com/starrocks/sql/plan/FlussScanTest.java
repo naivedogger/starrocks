@@ -30,18 +30,28 @@ import com.starrocks.connector.GetRemoteFilesParams;
 import com.starrocks.connector.MockedMetadataMgr;
 import com.starrocks.connector.PartitionUtil;
 import com.starrocks.connector.RemoteFileInfo;
+import com.starrocks.connector.exception.RemoteFileNotFoundException;
+import com.starrocks.connector.fluss.FlussNativePlanClient;
 import com.starrocks.connector.fluss.FlussRemoteFileDesc;
 import com.starrocks.connector.fluss.FlussSplitsInfo;
 import com.starrocks.planner.FlussScanNode;
 import com.starrocks.qe.ConnectContext;
+import com.starrocks.qe.ExecuteExceptionHandler;
 import com.starrocks.server.CatalogMgr;
 import com.starrocks.server.GlobalStateMgr;
+import com.starrocks.sql.ast.StatementBase;
 import com.starrocks.sql.optimizer.OptimizerContext;
 import com.starrocks.sql.optimizer.operator.scalar.ColumnRefOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.optimizer.statistics.ColumnStatistic;
 import com.starrocks.sql.optimizer.statistics.Statistics;
+import com.starrocks.sql.parser.SqlParser;
 import com.starrocks.thrift.TExplainLevel;
+import com.starrocks.thrift.TFlussNativePlanRequest;
+import com.starrocks.thrift.TFlussNativePlanResult;
+import com.starrocks.thrift.TFlussNativeSplit;
+import com.starrocks.thrift.TFlussPredicateType;
+import com.starrocks.thrift.TFlussReadMode;
 import com.starrocks.thrift.THdfsScanRange;
 import com.starrocks.thrift.TPlanNode;
 import com.starrocks.thrift.TPlanNodeType;
@@ -76,8 +86,15 @@ public class FlussScanTest extends PlanTestBase {
     private static final String DB = "fluss_db";
     private static final String LOG_EVENTS = "log_events";
     private static final String LOG_PART_STRING = "log_part_string";
+    private static final String NATIVE_EVENTS = "native_events";
+    private static final String NATIVE_LAKE_EVENTS = NATIVE_EVENTS + "$lake";
+    private static final String NATIVE_RT_EVENTS = NATIVE_EVENTS + "$rt";
+    private static final String NATIVE_PART_EVENTS = "native_part_events";
 
     private static MockedFlussMetadata mockedFlussMetadata;
+    private static TFlussNativePlanRequest nativePlanRequest;
+    private static TFlussNativePlanResult nativePlanResult;
+    private static int nativePlanCalls;
 
     @BeforeAll
     public static void beforeAll() throws Exception {
@@ -85,6 +102,14 @@ public class FlussScanTest extends PlanTestBase {
             @Mock
             public static Connection createConnection(Configuration configuration) {
                 return new FakeConnection(configuration);
+            }
+        };
+        new MockUp<FlussNativePlanClient>() {
+            @Mock
+            public static TFlussNativePlanResult plan(TFlussNativePlanRequest request) {
+                nativePlanCalls++;
+                nativePlanRequest = request.deepCopy();
+                return nativePlanResult.deepCopy();
             }
         };
 
@@ -108,6 +133,9 @@ public class FlussScanTest extends PlanTestBase {
     public void setUp() {
         super.setUp();
         mockedFlussMetadata.reset();
+        nativePlanRequest = null;
+        nativePlanResult = createNativePlanResult();
+        nativePlanCalls = 0;
         try {
             connectContext.changeCatalogDb(CATALOG + "." + DB);
         } catch (DdlException e) {
@@ -157,6 +185,106 @@ public class FlussScanTest extends PlanTestBase {
     }
 
     @Test
+    public void testNativeFlussUnionReadScan() throws Exception {
+        ExecPlan execPlan = getExecPlan("select id from fluss0.fluss_db.native_events where id = 1");
+        FlussScanNode scanNode = Assertions.assertInstanceOf(
+                FlussScanNode.class, execPlan.getScanNodes().get(0));
+
+        Assertions.assertEquals(2, scanNode.getScanRangeLocations(0).size());
+        Assertions.assertEquals(ImmutableList.of("id"), nativePlanRequest.getProjected_fields());
+        Assertions.assertEquals(TFlussReadMode.UNION, nativePlanRequest.getRead_mode());
+        Assertions.assertEquals(TFlussPredicateType.EQUAL, nativePlanRequest.getPredicate().getPredicate_type());
+        Assertions.assertEquals("id", nativePlanRequest.getPredicate().getColumn_name());
+        Assertions.assertEquals(1, nativePlanRequest.getPredicate().getLiteral().getInteger_value());
+
+        for (int i = 0; i < 2; i++) {
+            THdfsScanRange hdfsScanRange = scanNode.getScanRangeLocations(0).get(i)
+                    .getScan_range().getHdfs_scan_range();
+            Assertions.assertTrue(hdfsScanRange.isUse_fluss_native_reader());
+            Assertions.assertFalse(hdfsScanRange.isSetUse_fluss_jni_reader());
+            Assertions.assertEquals(TFlussReadMode.UNION, hdfsScanRange.getFluss_read_mode());
+            Assertions.assertEquals("split-" + i, hdfsScanRange.getRelative_path());
+            Assertions.assertEquals(i, hdfsScanRange.getBucket_id());
+            Assertions.assertEquals(100 + i, hdfsScanRange.getPartition_id());
+            Assertions.assertArrayEquals(new byte[] {(byte) (10 + i)}, hdfsScanRange.getFluss_native_split());
+            Assertions.assertEquals(nativePlanRequest.getPredicate(), hdfsScanRange.getFluss_predicate());
+        }
+        Assertions.assertNull(mockedFlussMetadata.lastParams);
+    }
+
+    @Test
+    public void testNativeFlussLakeOnlyScan() throws Exception {
+        ExecPlan execPlan = getExecPlan("select id from fluss0.fluss_db.`native_events$lake`");
+        FlussScanNode scanNode = Assertions.assertInstanceOf(
+                FlussScanNode.class, execPlan.getScanNodes().get(0));
+
+        THdfsScanRange hdfsScanRange = scanNode.getScanRangeLocations(0).get(0)
+                .getScan_range().getHdfs_scan_range();
+        Assertions.assertTrue(hdfsScanRange.isUse_fluss_native_reader());
+        Assertions.assertEquals(TFlussReadMode.LAKE_ONLY, hdfsScanRange.getFluss_read_mode());
+        Assertions.assertEquals(TFlussReadMode.LAKE_ONLY, nativePlanRequest.getRead_mode());
+        Assertions.assertNull(mockedFlussMetadata.lastParams);
+    }
+
+    @Test
+    public void testNativeFlussLogOnlyScan() throws Exception {
+        ExecPlan execPlan = getExecPlan("select id from fluss0.fluss_db.`native_events$rt`");
+        FlussScanNode scanNode = Assertions.assertInstanceOf(
+                FlussScanNode.class, execPlan.getScanNodes().get(0));
+
+        THdfsScanRange hdfsScanRange = scanNode.getScanRangeLocations(0).get(0)
+                .getScan_range().getHdfs_scan_range();
+        Assertions.assertTrue(hdfsScanRange.isUse_fluss_native_reader());
+        Assertions.assertEquals(TFlussReadMode.LOG_ONLY, hdfsScanRange.getFluss_read_mode());
+        Assertions.assertEquals(TFlussReadMode.LOG_ONLY, nativePlanRequest.getRead_mode());
+        Assertions.assertNull(mockedFlussMetadata.lastParams);
+    }
+
+    @Test
+    public void testNativeFlussPartitionedScan() throws Exception {
+        ExecPlan execPlan = getExecPlan(
+                "select id from fluss0.fluss_db.native_part_events where category = 'phone'");
+        FlussScanNode scanNode = Assertions.assertInstanceOf(
+                FlussScanNode.class, execPlan.getScanNodes().get(0));
+
+        Assertions.assertEquals(2, scanNode.getScanRangeLocations(0).size());
+        Assertions.assertEquals(TFlussReadMode.UNION, nativePlanRequest.getRead_mode());
+        Assertions.assertNotNull(nativePlanRequest.getPredicate());
+        Assertions.assertEquals(100, scanNode.getScanRangeLocations(0).get(0)
+                .getScan_range().getHdfs_scan_range().getPartition_id());
+        Assertions.assertNull(mockedFlussMetadata.lastParams);
+    }
+
+    @Test
+    public void testNativeFlussCountStarKeepsRows() throws Exception {
+        ExecPlan execPlan = getExecPlan("select count(*) from fluss0.fluss_db.native_events");
+        FlussScanNode scanNode = Assertions.assertInstanceOf(
+                FlussScanNode.class, execPlan.getScanNodes().get(0));
+
+        Assertions.assertEquals(2, scanNode.getScanRangeLocations(0).size());
+        // StarRocks deliberately materializes one source column for COUNT(*)
+        // so the scan can preserve the input row count.
+        Assertions.assertEquals(ImmutableList.of("id"), nativePlanRequest.getProjected_fields());
+    }
+
+    @Test
+    public void testNativeFlussDataUnavailableReplansWholeQuery() throws Exception {
+        String sql = "select id from fluss0.fluss_db.native_events";
+        ExecPlan originalPlan = getExecPlan(sql);
+        StatementBase statement = SqlParser.parse(sql, connectContext.getSessionVariable()).get(0);
+        ExecuteExceptionHandler.RetryContext retryContext =
+                new ExecuteExceptionHandler.RetryContext(0, originalPlan, connectContext, statement);
+
+        ExecuteExceptionHandler.handle(
+                new RemoteFileNotFoundException("FLUSS_DATA_UNAVAILABLE: expired snapshot"), retryContext);
+
+        Assertions.assertEquals(2, nativePlanCalls);
+        Assertions.assertNotSame(originalPlan, retryContext.getExecPlan());
+        Assertions.assertEquals(2, retryContext.getExecPlan().getScanNodes().get(0)
+                .getScanRangeLocations(0).size());
+    }
+
+    @Test
     public void testPartitionPrune() throws Exception {
         String plan = getVerboseExplain(
                 "select * from fluss0.fluss_db.log_part_string where category = 'phone'");
@@ -193,9 +321,14 @@ public class FlussScanTest extends PlanTestBase {
         private List<SourceSplitBase> splits = Collections.emptyList();
 
         private MockedFlussMetadata() {
-            tables = ImmutableMap.of(
-                    LOG_EVENTS, flussTable(LOG_EVENTS, false),
-                    LOG_PART_STRING, flussTable(LOG_PART_STRING, true));
+            tables = ImmutableMap.<String, FlussTable>builder()
+                    .put(LOG_EVENTS, flussTable(LOG_EVENTS, false))
+                    .put(LOG_PART_STRING, flussTable(LOG_PART_STRING, true))
+                    .put(NATIVE_EVENTS, nativeFlussTable(NATIVE_EVENTS, "", false))
+                    .put(NATIVE_LAKE_EVENTS, nativeFlussTable(NATIVE_EVENTS, "$lake", false))
+                    .put(NATIVE_RT_EVENTS, nativeFlussTable(NATIVE_EVENTS, "$rt", false))
+                    .put(NATIVE_PART_EVENTS, nativeFlussTable(NATIVE_PART_EVENTS, "", true))
+                    .build();
         }
 
         private void reset() {
@@ -243,6 +376,9 @@ public class FlussScanTest extends PlanTestBase {
             if (LOG_PART_STRING.equals(tableName)) {
                 return ImmutableList.of("category=phone", "category=book", "category=toy");
             }
+            if (NATIVE_PART_EVENTS.equals(tableName)) {
+                return ImmutableList.of("category=phone", "category=book");
+            }
             return Collections.emptyList();
         }
 
@@ -280,6 +416,44 @@ public class FlussScanTest extends PlanTestBase {
                 new Column("amount", IntegerType.INT, true),
                 new Column("category", StringType.STRING, true));
         return new FlussTable(CATALOG, DB, tableName, schema, tableInfo, new Configuration());
+    }
+
+    private static FlussTable nativeFlussTable(String tableName, String suffix, boolean partitioned) {
+        TableInfo tableInfo = tableInfo(tableName, partitioned);
+        List<Column> schema = ImmutableList.of(
+                new Column("id", IntegerType.INT, true),
+                new Column("region", StringType.STRING, true),
+                new Column("amount", IntegerType.INT, true),
+                new Column("category", StringType.STRING, true));
+        Configuration configuration = new Configuration();
+        configuration.setString("bootstrap.servers", "localhost:9123");
+        configuration.setString("fluss.native-reader.enabled", "true");
+        FlussTable table = new FlussTable(CATALOG, DB, tableName, schema, tableInfo, configuration);
+        table.setTableNameSuffix(suffix);
+        return table;
+    }
+
+    private static TFlussNativePlanResult createNativePlanResult() {
+        TFlussNativeSplit first = new TFlussNativeSplit()
+                .setEncoded_split(new byte[] {10})
+                .setSplit_id("split-0")
+                .setBucket_id(0)
+                .setDescriptor_version(1)
+                .setPartition_id(100)
+                .setEstimated_rows(10)
+                .setEstimated_bytes(100);
+        TFlussNativeSplit second = new TFlussNativeSplit()
+                .setEncoded_split(new byte[] {11})
+                .setSplit_id("split-1")
+                .setBucket_id(1)
+                .setDescriptor_version(1)
+                .setPartition_id(101)
+                .setEstimated_rows(20)
+                .setEstimated_bytes(200);
+        return new TFlussNativePlanResult()
+                .setSplits(ImmutableList.of(first, second))
+                .setEstimated_rows(30)
+                .setEstimated_bytes(300);
     }
 
     private static TableInfo tableInfo(String tableName, boolean partitioned) {

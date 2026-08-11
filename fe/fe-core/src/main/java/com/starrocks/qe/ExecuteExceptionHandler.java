@@ -30,6 +30,7 @@ import com.starrocks.connector.exception.GlobalDictNotMatchException;
 import com.starrocks.connector.exception.RemoteFileNotFoundException;
 import com.starrocks.connector.statistics.ConnectorTableColumnKey;
 import com.starrocks.planner.DeltaLakeScanNode;
+import com.starrocks.planner.FlussScanNode;
 import com.starrocks.planner.HdfsScanNode;
 import com.starrocks.planner.HudiScanNode;
 import com.starrocks.planner.IcebergScanNode;
@@ -64,6 +65,7 @@ public class ExecuteExceptionHandler {
     private static final Logger LOG = LogManager.getLogger(ExecuteExceptionHandler.class);
 
     private static final Set<String> SCHEMA_NOT_MATCH_ERROR = ImmutableSet.of("invalid field name");
+    private static final String FLUSS_DATA_UNAVAILABLE_PREFIX = "FLUSS_DATA_UNAVAILABLE:";
 
     public static void handle(Exception e, RetryContext context) throws Exception {
         if (e instanceof RemoteFileNotFoundException) {
@@ -214,7 +216,19 @@ public class ExecuteExceptionHandler {
     // When the Backend cannot find the corresponding files, it returns a "Status::ACCESS_REMOTE_FILE_ERROR."
     // To handle this exception, we perform a retry. Before initiating the retry, we need to
     // refresh the metadata cache for the table and clear the query-level metadata cache.
-    private static void handleRemoteFileNotFound(RemoteFileNotFoundException e, RetryContext context) {
+    private static void handleRemoteFileNotFound(RemoteFileNotFoundException e, RetryContext context)
+            throws Exception {
+        if (isFlussDataUnavailable(e, context.execPlan)) {
+            // A FIP-48 split freezes its lake snapshot and log stop offset. Once
+            // either side is no longer retained, retrying the same encoded split
+            // cannot succeed. Rebuild the whole plan so one new query-wide native
+            // planning operation freezes a consistent replacement split set.
+            rebuildExecPlan(e, context);
+            Tracers.record(Tracers.Module.EXTERNAL, "Fluss.UnionRead.REPLAN",
+                    String.valueOf(context.retryTime + 1));
+            return;
+        }
+
         List<ScanNode> scanNodes = context.execPlan.getScanNodes();
         boolean existExternalCatalog = false;
         for (ScanNode scanNode : scanNodes) {
@@ -236,6 +250,20 @@ public class ExecuteExceptionHandler {
             throw e;
         }
         Tracers.record(Tracers.Module.EXTERNAL, "HMS.RETRY", String.valueOf(context.retryTime + 1));
+    }
+
+    private static boolean isFlussDataUnavailable(RemoteFileNotFoundException exception, ExecPlan execPlan) {
+        String message = exception.getMessage();
+        if (message == null || !message.startsWith(FLUSS_DATA_UNAVAILABLE_PREFIX)) {
+            return false;
+        }
+        for (ScanNode scanNode : execPlan.getScanNodes()) {
+            if (scanNode instanceof FlussScanNode &&
+                    ((FlussScanNode) scanNode).getFlussTable().isNativeReaderEnabled()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

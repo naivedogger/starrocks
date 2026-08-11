@@ -28,6 +28,7 @@ import com.starrocks.proto.PFetchArrowSchemaResult;
 import com.starrocks.proto.PFetchDataResult;
 import com.starrocks.proto.PGetFileSchemaResult;
 import com.starrocks.proto.PListFailPointResponse;
+import com.starrocks.proto.PPlanFlussUnionReadResult;
 import com.starrocks.proto.PProcessDictionaryCacheRequest;
 import com.starrocks.proto.PProcessDictionaryCacheResult;
 import com.starrocks.proto.PProxyRequest;
@@ -77,6 +78,10 @@ public interface PBackendService {
     @ProtobufRPC(serviceName = "PInternalService", methodName = "get_file_schema",
             attachmentHandler = ThriftClientAttachmentHandler.class, onceTalkTimeout = 600000)
     Future<PGetFileSchemaResult> getFileSchema(PGetFileSchemaRequest request);
+
+    @ProtobufRPC(serviceName = "PInternalService", methodName = "plan_fluss_union_read",
+            attachmentHandler = ThriftClientAttachmentHandler.class, onceTalkTimeout = 600000)
+    Future<PPlanFlussUnionReadResult> planFlussUnionRead(PPlanFlussUnionReadRequest request);
 
     @ProtobufRPC(serviceName = "PInternalService", methodName = "execute_command", onceTalkTimeout = 600000)
     Future<ExecuteCommandResultPB> executeCommandAsync(ExecuteCommandRequestPB request);

@@ -31,6 +31,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import static com.starrocks.connector.ConnectorTableId.CONNECTOR_ID_GENERATOR;
+import static com.starrocks.connector.fluss.FlussConnector.NATIVE_READER_ENABLED;
 import static com.starrocks.planner.PaimonScanNode.encodeObjectToString;
 
 public class FlussTable extends Table {
@@ -90,6 +91,11 @@ public class FlussTable extends Table {
         return runtimeConf;
     }
 
+    public boolean isNativeReaderEnabled() {
+        String value = catalogConf == null ? null : catalogConf.toMap().get(NATIVE_READER_ENABLED);
+        return Boolean.parseBoolean(value);
+    }
+
     @Override
     public String getUUID() {
         return String.join(".", catalogName, databaseName, tableName + tableNameSuffix,
@@ -141,9 +147,13 @@ public class FlussTable extends Table {
     @Override
     public TTableDescriptor toThrift(List<DescriptorTable.ReferencedPartitionInfo> partitions) {
         TFlussTable tFlussTable = new TFlussTable();
-        tFlussTable.setRuntime_conf(encodeObjectToString(buildRuntimeConf()));
+        Configuration runtimeConf = buildRuntimeConf();
+        tFlussTable.setRuntime_conf(encodeObjectToString(runtimeConf));
         tFlussTable.setTime_zone(TimeUtils.getSessionTimeZone());
         tFlussTable.setCatalog_name(this.catalogName);
+        if (isNativeReaderEnabled()) {
+            tFlussTable.setRuntime_options(runtimeConf.toMap());
+        }
 
         TTableDescriptor tTableDescriptor = new TTableDescriptor(id, TTableType.FLUSS_TABLE,
                 fullSchema.size(), 0, tableName, databaseName);

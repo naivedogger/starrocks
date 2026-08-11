@@ -1276,6 +1276,58 @@ PARALLEL_TEST(ArrowConverterTest, test_timestamp_convert_naive_preserves_wall_cl
     }
 }
 
+PARALLEL_TEST(ArrowConverterTest, test_negative_timestamp_preserves_fraction) {
+    auto type = std::make_shared<arrow::TimestampType>(arrow::TimeUnit::MICRO, "");
+    size_t counter = 0;
+    auto array = create_constant_datetime_array<arrow::TimestampType, false>(1, -1, type, counter);
+    ConvertFuncTree cf(get_arrow_converter(ArrowTypeId::TIMESTAMP, TYPE_DATETIME, false, false));
+    ASSERT_TRUE(cf.func != nullptr);
+
+    ArrowConvertContext ctx;
+    auto column = TimestampColumn::create();
+    Filter filter(1, 1);
+    ASSERT_STATUS_OK(
+            convert_arrow_array_to_column(&cf, array->length(), array.get(), column.get(), 0, 0, &filter, &ctx));
+
+    ASSERT_EQ(column->get_data()[0], string_to_datetime<TYPE_DATETIME>("1969-12-31 23:59:59.999999"));
+}
+
+PARALLEL_TEST(ArrowConverterTest, test_time_to_time) {
+    struct TestCase {
+        std::shared_ptr<arrow::DataType> type;
+        int64_t value;
+        double expected_seconds;
+    };
+    const std::vector<TestCase> test_cases = {
+            {std::make_shared<arrow::Time32Type>(arrow::TimeUnit::SECOND), 3723, 3723},
+            {std::make_shared<arrow::Time32Type>(arrow::TimeUnit::MILLI), 3723456, 3723.456},
+            {std::make_shared<arrow::Time64Type>(arrow::TimeUnit::MICRO), 3723456789, 3723.456789},
+            {std::make_shared<arrow::Time64Type>(arrow::TimeUnit::NANO), 3723456789000, 3723.456789},
+    };
+
+    for (const auto& test_case : test_cases) {
+        SCOPED_TRACE(test_case.type->ToString());
+        std::shared_ptr<arrow::Array> array;
+        if (test_case.type->id() == arrow::Type::TIME32) {
+            arrow::Time32Builder builder(test_case.type, arrow::default_memory_pool());
+            ASSERT_STATUS_OK(builder.Append(static_cast<int32_t>(test_case.value)));
+            ASSERT_STATUS_OK(builder.Finish(&array));
+        } else {
+            arrow::Time64Builder builder(test_case.type, arrow::default_memory_pool());
+            ASSERT_STATUS_OK(builder.Append(test_case.value));
+            ASSERT_STATUS_OK(builder.Finish(&array));
+        }
+
+        ConvertFuncTree cf(get_arrow_converter(test_case.type->id(), TYPE_TIME, false, false));
+        ASSERT_TRUE(cf.func != nullptr);
+        auto column = DoubleColumn::create();
+        Filter filter(1, 1);
+        ASSERT_STATUS_OK(
+                convert_arrow_array_to_column(&cf, array->length(), array.get(), column.get(), 0, 0, &filter, nullptr));
+        ASSERT_DOUBLE_EQ(column->get_data()[0], test_case.expected_seconds);
+    }
+}
+
 template <bool is_nullable>
 std::shared_ptr<arrow::Array> create_const_decimal_array(size_t num_elements,
                                                          const std::shared_ptr<arrow::Decimal128Type>& type,

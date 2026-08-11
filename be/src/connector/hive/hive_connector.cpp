@@ -34,6 +34,9 @@
 #include "connector/hive/scanner/hdfs_scanner_partition.h"
 #include "connector/hive/scanner/hdfs_scanner_text.h"
 #include "connector/hive/scanner/jni_scanner.h"
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+#include "connector/hive/scanner/fluss_native_scanner.h"
+#endif
 #include "exprs/chunk_predicate_evaluator.h"
 #include "exprs/column_access_path_resolver.h"
 #include "exprs/expr.h"
@@ -147,7 +150,8 @@ Status HiveDataSource::open(RuntimeState* state) {
             state->query_options().__isset.enable_cache_select && state->query_options().enable_cache_select;
 
     // Check that the system meets the requirements for enabling DataCache
-    if (BlockCache::instance()->available()) {
+    BlockCache* block_cache = BlockCache::instance();
+    if (block_cache != nullptr && block_cache->available()) {
         // setup priority & ttl seconds
         int8_t datacache_priority = 0;
         int64_t datacache_ttl_seconds = 0;
@@ -780,6 +784,8 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
     SCOPED_TIMER(_scanner_ctx.profile.open_file_timer);
 
     const auto& scan_range = _scan_range;
+    const bool use_fluss_native_reader =
+            scan_range.__isset.use_fluss_native_reader && scan_range.use_fluss_native_reader;
     std::string native_file_path = scan_range.full_path;
     if (_scanner_ctx.hive_table != nullptr && _scanner_ctx.hive_table->has_partition() &&
         !_scanner_ctx.hive_table->has_base_path()) {
@@ -803,7 +809,10 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
     auto fsOptions =
             FSOptions(hdfs_scan_node.__isset.cloud_configuration ? &hdfs_scan_node.cloud_configuration : nullptr);
 
-    ASSIGN_OR_RETURN(auto fs, FileSystemFactory::CreateUniqueFromString(native_file_path, fsOptions));
+    std::unique_ptr<FileSystem> fs;
+    if (!use_fluss_native_reader) {
+        ASSIGN_OR_RETURN(fs, FileSystemFactory::CreateUniqueFromString(native_file_path, fsOptions));
+    }
     if (hdfs_scan_node.__isset.column_access_paths && _scanner_ctx.format_scan_context.column_access_paths.empty()) {
         bool failed = false;
         auto path_resolver = make_column_access_path_resolver(state, &_pool);
@@ -840,7 +849,7 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
     _scanner_ctx.obj_pool = &_pool;
 
     _scanner_ctx.scan_range = &scan_range;
-    _scanner_ctx.fs = _pool.add(fs.release());
+    _scanner_ctx.fs = fs == nullptr ? nullptr : _pool.add(fs.release());
     _scanner_ctx.file_path = native_file_path;
     _scanner_ctx.file_size = _scan_range.file_length;
     _scanner_ctx.table_location = _scanner_ctx.hive_table->get_base_path();
@@ -914,7 +923,13 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
                                                             .hive_table = _scanner_ctx.hive_table,
                                                             .scan_range = &scan_range,
                                                             .scan_node = &hdfs_scan_node};
-    if (_scanner_ctx.datacache_options.enable_cache_select) {
+    if (use_fluss_native_reader) {
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+        scanner = new FlussNativeScanner();
+#else
+        return Status::NotSupported("Native Fluss reader is not enabled in this BE build");
+#endif
+    } else if (_scanner_ctx.datacache_options.enable_cache_select) {
         scanner = new CacheSelectScanner();
     } else if (_scanner_ctx.format_scan_context.options.use_partition_column_value_only) {
         scanner = new HdfsPartitionScanner();

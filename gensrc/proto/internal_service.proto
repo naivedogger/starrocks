@@ -652,6 +652,17 @@ message PGetFileSchemaResult {
     repeated PSlotDescriptor schema = 2;
 };
 
+// The serialized TFlussNativePlanRequest is carried in the request attachment
+// because it may contain credentials. The serialized TFlussNativePlanResult is
+// returned in the response attachment.
+message PPlanFlussUnionReadRequest {
+    optional int32 pad = 1;
+};
+
+message PPlanFlussUnionReadResult {
+    optional StatusPB status = 1;
+};
+
 message PMVMaintenanceTaskRequest {
 };
 
@@ -813,6 +824,7 @@ service PInternalService {
     rpc get_info(PProxyRequest) returns (PProxyResult);
     rpc get_pulsar_info(PPulsarProxyRequest) returns (PPulsarProxyResult);
     rpc get_file_schema(PGetFileSchemaRequest) returns (PGetFileSchemaResult);
+    rpc plan_fluss_union_read(PPlanFlussUnionReadRequest) returns (PPlanFlussUnionReadResult);
 
     // Transmit vectorized data between backends.
     rpc transmit_chunk(PTransmitChunkParams) returns (PTransmitChunkResult);

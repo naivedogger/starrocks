@@ -197,6 +197,9 @@ option(WITH_CONNECTOR_BENCHMARK "Build the benchgen-backed benchmark connector" 
 option(WITH_CONNECTOR_ELASTICSEARCH "Build the Elasticsearch connector" ON)
 option(WITH_CONNECTOR_JDBC "Build the JDBC connector" ON)
 option(WITH_CONNECTOR_MYSQL "Build the MySQL connector" ON)
+option(WITH_CONNECTOR_FLUSS "Build the native Fluss UnionRead connector" OFF)
+set(FLUSS_CPP_ROOT "$ENV{FLUSS_CPP_ROOT}" CACHE PATH
+    "Installation prefix of the Fluss C++ SDK")
 
 option(USE_STAROS "Use StarOS to manager tablet info" OFF)
 
@@ -247,6 +250,16 @@ FUNCTION(FINALIZE_BE_LIBS)
 ENDFUNCTION()
 
 include(cmake_modules/ThirdParty.cmake)
+
+if (WITH_CONNECTOR_FLUSS)
+    if (FLUSS_CPP_ROOT)
+        list(PREPEND CMAKE_PREFIX_PATH "${FLUSS_CPP_ROOT}")
+    endif()
+    list(PREPEND CMAKE_PREFIX_PATH "${THIRDPARTY_DIR}")
+    set(Protobuf_ROOT "${THIRDPARTY_DIR}")
+    set(Arrow_ROOT "${THIRDPARTY_DIR}")
+    find_package(FlussCpp CONFIG REQUIRED)
+endif()
 
 include(cmake_modules/PreBuildModule.cmake)
 

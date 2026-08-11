@@ -38,6 +38,7 @@
 
 #include <atomic>
 #include <future>
+#include <limits>
 #include <memory>
 #include <shared_mutex>
 #include <sstream>
@@ -68,6 +69,9 @@
 #include "compute_env/workgroup/pipeline_executor_set.h"
 #include "compute_env/workgroup/work_group.h"
 #include "connector/file/scanner/file_scanner.h"
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+#include "connector/hive/scanner/fluss_native_plan.h"
+#endif
 #include "data_workflows/load/batch_write/batch_write_mgr.h"
 #include "exec/exec_env.h"
 #include "exec/lookup_stream_mgr.h"
@@ -1095,6 +1099,19 @@ void PInternalServiceImplBase<T>::get_file_schema(google::protobuf::RpcControlle
 }
 
 template <typename T>
+void PInternalServiceImplBase<T>::plan_fluss_union_read(google::protobuf::RpcController* controller,
+                                                        const PPlanFlussUnionReadRequest* request,
+                                                        PPlanFlussUnionReadResult* response,
+                                                        google::protobuf::Closure* done) {
+    auto task = [=]() { this->_plan_fluss_union_read(controller, request, response, done); };
+    auto st = _exec_env->execution_services().load_rpc_pool->submit_func(std::move(task));
+    if (!st.ok()) {
+        ClosureGuard closure_guard(done);
+        Status::ServiceUnavailable("too busy to plan Fluss UnionRead").to_protobuf(response->mutable_status());
+    }
+}
+
+template <typename T>
 void PInternalServiceImplBase<T>::process_dictionary_cache(google::protobuf::RpcController* controller,
                                                            const PProcessDictionaryCacheRequest* request,
                                                            PProcessDictionaryCacheResult* response,
@@ -1214,6 +1231,52 @@ void PInternalServiceImplBase<T>::_get_file_schema(google::protobuf::RpcControll
         slot.to_protobuf(response->add_schema());
     }
     return;
+}
+
+template <typename T>
+void PInternalServiceImplBase<T>::_plan_fluss_union_read(google::protobuf::RpcController* controller,
+                                                         const PPlanFlussUnionReadRequest* request,
+                                                         PPlanFlussUnionReadResult* response,
+                                                         google::protobuf::Closure* done) {
+    ClosureGuard closure_guard(done);
+    auto* cntl = static_cast<brpc::Controller*>(controller);
+    Status st;
+
+#ifdef STARROCKS_WITH_CONNECTOR_FLUSS
+    const std::string serialized_request = cntl->request_attachment().to_string();
+    if (cntl->IsCanceled()) {
+        st = Status::Cancelled("Fluss UnionRead planning request was cancelled");
+    } else if (serialized_request.empty()) {
+        st = Status::InvalidArgument("Fluss UnionRead planning request attachment is empty");
+    } else if (serialized_request.size() > std::numeric_limits<uint32_t>::max()) {
+        st = Status::InvalidArgument("Fluss UnionRead planning request attachment is too large");
+    } else {
+        TFlussNativePlanRequest thrift_request;
+        const auto* buffer = reinterpret_cast<const uint8_t*>(serialized_request.data());
+        uint32_t length = serialized_request.size();
+        st = deserialize_thrift_msg(buffer, &length, TProtocolType::BINARY, &thrift_request);
+        if (st.ok() && length != serialized_request.size()) {
+            st = Status::InvalidArgument("Fluss UnionRead planning request contains trailing bytes");
+        }
+
+        TFlussNativePlanResult thrift_result;
+        if (st.ok()) {
+            st = starrocks::plan_fluss_union_read(thrift_request, &thrift_result);
+        }
+        if (st.ok()) {
+            ThriftSerializer serializer(false, 4096);
+            std::string serialized_result;
+            st = serializer.serialize(&thrift_result, &serialized_result);
+            if (st.ok()) {
+                cntl->response_attachment().append(serialized_result);
+            }
+        }
+    }
+#else
+    st = Status::NotSupported("This backend was built without native Fluss UnionRead support");
+#endif
+
+    st.to_protobuf(response->mutable_status());
 }
 
 template <typename T>

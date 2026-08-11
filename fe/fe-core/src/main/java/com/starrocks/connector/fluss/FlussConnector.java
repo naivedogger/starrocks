@@ -30,6 +30,7 @@ import java.util.Map;
 
 public class FlussConnector implements Connector {
     public static final String BOOTSTRAP_SERVERS = "bootstrap.servers";
+    public static final String NATIVE_READER_ENABLED = "fluss.native-reader.enabled";
     private static final String FLUSS_OPTION_PREFIX = "fluss.option.";
     private static final String LAKE_PROPERTY_PREFIX = "table.datalake.";
     private final HdfsEnvironment hdfsEnvironment;
@@ -60,6 +61,10 @@ public class FlussConnector implements Connector {
         }
 
         this.catalogConf = Configuration.fromMap(flussClientConf.toMap());
+        String nativeReaderEnabled = properties.get(NATIVE_READER_ENABLED);
+        if (nativeReaderEnabled != null) {
+            this.catalogConf.setString(NATIVE_READER_ENABLED, nativeReaderEnabled);
+        }
         for (Map.Entry<String, String> entry : properties.entrySet()) {
             if (entry.getKey().startsWith(LAKE_PROPERTY_PREFIX)) {
                 this.catalogConf.setString(entry.getKey(), entry.getValue());

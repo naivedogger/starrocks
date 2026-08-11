@@ -85,7 +85,7 @@ import static org.apache.fluss.flink.utils.LakeSourceUtils.createLakeSource;
 public class FlussMetadata implements ConnectorMetadata {
     private static final Logger LOG = LogManager.getLogger(FlussMetadata.class);
 
-    private static final String LAKE_TABLE_SUFFIX = "$lake";
+    public static final String LAKE_TABLE_SUFFIX = "$lake";
     public static final String RT_TABLE_SUFFIX = "$rt";
     private static final String PRIMARY_KEY_READ_MODE_ERROR = "Fluss primary-key table does not support $lake or $rt " +
             "suffix; query the base table for merged primary-key view";

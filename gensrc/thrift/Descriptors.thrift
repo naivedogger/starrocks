@@ -699,6 +699,11 @@ struct TFlussTable {
 
     // StarRocks catalog name, used by BE Java reader to reuse Fluss connections.
     3: optional string catalog_name
+
+    // Plain scan-time options consumed by the native C++/Rust reader.
+    // Unlike runtime_conf, this is not Java serialization.
+    // Values may include credentials and must never be logged.
+    4: optional map<string, string> runtime_options
 }
 
 struct TDeltaLakeTable {

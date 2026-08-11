@@ -20,17 +20,27 @@ import com.starrocks.catalog.FlussTable;
 import com.starrocks.catalog.PartitionKey;
 import com.starrocks.common.profile.Timer;
 import com.starrocks.common.profile.Tracers;
+import com.starrocks.common.util.TimeUtils;
 import com.starrocks.connector.CatalogConnector;
 import com.starrocks.connector.ConnectorMetadataRequestContext;
 import com.starrocks.connector.GetRemoteFilesParams;
 import com.starrocks.connector.RemoteFileInfo;
 import com.starrocks.connector.fluss.FlussRemoteFileDesc;
+import com.starrocks.connector.fluss.FlussMetadata;
+import com.starrocks.connector.fluss.FlussNativePlanClient;
+import com.starrocks.connector.fluss.FlussNativePredicateConverter;
 import com.starrocks.connector.fluss.FlussSplitsInfo;
 import com.starrocks.credential.CloudConfiguration;
+import com.starrocks.qe.ConnectContext;
 import com.starrocks.server.GlobalStateMgr;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
 import com.starrocks.sql.plan.HDFSScanNodePredicates;
 import com.starrocks.thrift.TExplainLevel;
+import com.starrocks.thrift.TFlussNativePlanRequest;
+import com.starrocks.thrift.TFlussNativePlanResult;
+import com.starrocks.thrift.TFlussNativeSplit;
+import com.starrocks.thrift.TFlussPredicate;
+import com.starrocks.thrift.TFlussReadMode;
 import com.starrocks.thrift.THdfsFileFormat;
 import com.starrocks.thrift.THdfsScanNode;
 import com.starrocks.thrift.THdfsScanRange;
@@ -49,6 +59,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -106,7 +117,15 @@ public class FlussScanNode extends ScanNode {
     public void setupScanRangeLocations(TupleDescriptor tupleDescriptor, ScalarOperator predicate,
                                         long limit) throws IOException {
         List<String> fieldNames =
-                tupleDescriptor.getSlots().stream().map(s -> s.getColumn().getName()).collect(Collectors.toList());
+                tupleDescriptor.getSlots().stream()
+                        .filter(SlotDescriptor::isMaterialized)
+                        .map(s -> s.getColumn().getName())
+                        .collect(Collectors.toList());
+        if (flussTable.isNativeReaderEnabled()) {
+            setupNativeScanRangeLocations(fieldNames, predicate);
+            traceReaderMetrics();
+            return;
+        }
         GetRemoteFilesParams.Builder paramsBuilder = GetRemoteFilesParams.newBuilder()
                 .setPredicate(predicate)
                 .setFieldNames(fieldNames)
@@ -141,6 +160,74 @@ public class FlussScanNode extends ScanNode {
             addSplitScanRangeLocations(split, predicateInfo);
         }
         traceReaderMetrics();
+    }
+
+    private void setupNativeScanRangeLocations(List<String> fieldNames, ScalarOperator predicate) throws IOException {
+        TFlussReadMode readMode = getNativeReadMode();
+        TFlussNativePlanRequest request = new TFlussNativePlanRequest();
+        if (ConnectContext.get() != null) {
+            request.setQuery_id(ConnectContext.get().getExecutionId());
+            request.setBatch_size(ConnectContext.get().getSessionVariable().getChunkSize());
+        }
+        request.setDatabase_name(flussTable.getCatalogDBName());
+        request.setTable_name(flussTable.getCatalogTableName());
+        request.setRuntime_options(flussTable.buildRuntimeConf().toMap());
+        request.setProjected_fields(fieldNames);
+        request.setRead_mode(readMode);
+        TFlussPredicate nativePredicate = new FlussNativePredicateConverter(
+                flussTable.getTableInfo().getRowType(), ZoneId.of(TimeUtils.getSessionTimeZone()))
+                .convert(predicate);
+        if (nativePredicate != null) {
+            request.setPredicate(nativePredicate);
+        }
+
+        TFlussNativePlanResult planResult = FlussNativePlanClient.plan(request);
+        for (TFlussNativeSplit split : planResult.getSplits()) {
+            addNativeSplitScanRangeLocations(split, readMode, nativePredicate);
+        }
+    }
+
+    private TFlussReadMode getNativeReadMode() {
+        if (FlussMetadata.LAKE_TABLE_SUFFIX.equals(flussTable.getTableNameSuffix())) {
+            return TFlussReadMode.LAKE_ONLY;
+        }
+        if (FlussMetadata.RT_TABLE_SUFFIX.equals(flussTable.getTableNameSuffix())) {
+            return TFlussReadMode.LOG_ONLY;
+        }
+        return TFlussReadMode.UNION;
+    }
+
+    private void addNativeSplitScanRangeLocations(TFlussNativeSplit split, TFlussReadMode readMode,
+                                                  TFlussPredicate predicate) {
+        TScanRangeLocations scanRangeLocations = new TScanRangeLocations();
+        THdfsScanRange hdfsScanRange = new THdfsScanRange();
+        hdfsScanRange.setUse_fluss_native_reader(true);
+        hdfsScanRange.setFluss_read_mode(readMode);
+        hdfsScanRange.setFluss_native_split(split.getEncoded_split());
+        if (predicate != null) {
+            hdfsScanRange.setFluss_predicate(predicate);
+        }
+        if (split.isSetSplit_id()) {
+            hdfsScanRange.setFluss_split_id(split.getSplit_id());
+        }
+        if (split.isSetBucket_id()) {
+            hdfsScanRange.setBucket_id(split.getBucket_id());
+        }
+        if (split.isSetPartition_id()) {
+            hdfsScanRange.setPartition_id(split.getPartition_id());
+        }
+        long estimatedBytes = split.isSetEstimated_bytes() ? Math.max(1, split.getEstimated_bytes()) : 1;
+        hdfsScanRange.setFile_length(estimatedBytes);
+        hdfsScanRange.setLength(estimatedBytes);
+        hdfsScanRange.setFile_format(THdfsFileFormat.UNKNOWN);
+        hdfsScanRange.setRelative_path(split.isSetSplit_id() ? split.getSplit_id() :
+                "native-union-read-" + scanRangeLocationsList.size());
+
+        TScanRange scanRange = new TScanRange();
+        scanRange.setHdfs_scan_range(hdfsScanRange);
+        scanRangeLocations.setScan_range(scanRange);
+        scanRangeLocations.addToLocations(new TScanRangeLocation(new TNetworkAddress("-1", -1)));
+        scanRangeLocationsList.add(scanRangeLocations);
     }
 
     private void traceReaderMetrics() {

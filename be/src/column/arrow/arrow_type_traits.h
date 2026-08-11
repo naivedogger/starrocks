@@ -59,6 +59,8 @@ M_ArrowTypeIdToTypeStruct(ArrowTypeId::DECIMAL, arrow::Decimal128Type);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::DECIMAL256, arrow::Decimal256Type);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::DATE32, arrow::Date32Type);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::DATE64, arrow::Date64Type);
+M_ArrowTypeIdToTypeStruct(ArrowTypeId::TIME32, arrow::Time32Type);
+M_ArrowTypeIdToTypeStruct(ArrowTypeId::TIME64, arrow::Time64Type);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::TIMESTAMP, arrow::TimestampType);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::LIST, arrow::ListType);
 M_ArrowTypeIdToTypeStruct(ArrowTypeId::LARGE_LIST, arrow::LargeListType);

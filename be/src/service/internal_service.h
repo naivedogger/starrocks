@@ -152,6 +152,11 @@ public:
     void get_file_schema(google::protobuf::RpcController* controller, const PGetFileSchemaRequest* request,
                          PGetFileSchemaResult* response, google::protobuf::Closure* done) override;
 
+    void plan_fluss_union_read(google::protobuf::RpcController* controller,
+                               const PPlanFlussUnionReadRequest* request,
+                               PPlanFlussUnionReadResult* response,
+                               google::protobuf::Closure* done) override;
+
     void submit_mv_maintenance_task(google::protobuf::RpcController* controller,
                                     const PMVMaintenanceTaskRequest* request, PMVMaintenanceTaskResult* response,
                                     google::protobuf::Closure* done) override;
@@ -242,6 +247,11 @@ private:
 
     void _get_file_schema(google::protobuf::RpcController* controller, const PGetFileSchemaRequest* request,
                           PGetFileSchemaResult* response, google::protobuf::Closure* done);
+
+    void _plan_fluss_union_read(google::protobuf::RpcController* controller,
+                                const PPlanFlussUnionReadRequest* request,
+                                PPlanFlussUnionReadResult* response,
+                                google::protobuf::Closure* done);
 
     Status _exec_plan_fragment(brpc::Controller* cntl, const PExecPlanFragmentRequest* request,
                                PExecPlanFragmentResult* response);

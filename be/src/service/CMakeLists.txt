@@ -36,6 +36,10 @@ ADD_BE_LIB(Service
 
 target_link_libraries(Service PRIVATE Script Runtime DataWorkflows Orchestration Cache AgentServer ComputeEnv ExecRuntime
                                       Platform ConnectorFile ColumnCore)
+if (WITH_CONNECTOR_FLUSS)
+    target_compile_definitions(Service PRIVATE STARROCKS_WITH_CONNECTOR_FLUSS)
+    target_link_libraries(Service PRIVATE ConnectorHive)
+endif()
 target_link_libraries(ServiceBE PUBLIC Service)
 target_link_libraries(ServiceBE PRIVATE AgentServer ModuleBootstrap DataWorkflows Orchestration SchemaScannerBuiltin
                                         Storage)

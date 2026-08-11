@@ -46,6 +46,7 @@ public class FlussTableTest {
     private static final String FLUSS_CLIENT_ID = "client.id";
     private static final String LAKE_WAREHOUSE = "table.datalake.paimon.warehouse";
     private static final String LAKE_METASTORE = "table.datalake.paimon.metastore";
+    private static final String NATIVE_READER_ENABLED = "fluss.native-reader.enabled";
     private static final String TABLE_LOCAL_OPTION = "table.local.option";
 
     @AfterEach
@@ -89,6 +90,7 @@ public class FlussTableTest {
         catalogConf.setString(FLUSS_CLIENT_ID, "sr-fe");
         catalogConf.setString(LAKE_WAREHOUSE, "oss://catalog-warehouse");
         catalogConf.setString(LAKE_METASTORE, "filesystem");
+        catalogConf.setString(NATIVE_READER_ENABLED, "true");
         FlussTable table = new FlussTable(CATALOG, DB, TABLE, schema(), tableInfo, catalogConf);
 
         TTableDescriptor descriptor = table.toThrift(null);
@@ -99,8 +101,12 @@ public class FlussTableTest {
 
         TFlussTable tFlussTable = descriptor.getFlussTable();
         Assertions.assertTrue(tFlussTable.isSetRuntime_conf());
+        Assertions.assertTrue(tFlussTable.isSetRuntime_options());
         Assertions.assertEquals(CATALOG, tFlussTable.getCatalog_name());
         Assertions.assertEquals("Asia/Shanghai", tFlussTable.getTime_zone());
+        Assertions.assertEquals("catalog-host:9123", tFlussTable.getRuntime_options().get(BOOTSTRAP_SERVERS));
+        Assertions.assertEquals("oss://catalog-warehouse", tFlussTable.getRuntime_options().get(LAKE_WAREHOUSE));
+        Assertions.assertTrue(table.isNativeReaderEnabled());
 
         // BE JNI receives db/table from TTableDescriptor and the following encoded runtime config.
         // The Java reader then reopens Fluss and strips table.datalake.paimon.* for PaimonLakeSource.
@@ -111,6 +117,14 @@ public class FlussTableTest {
         Assertions.assertEquals("oss://catalog-warehouse", runtimeConfMap.get(LAKE_WAREHOUSE));
         Assertions.assertEquals("filesystem", runtimeConfMap.get(LAKE_METASTORE));
         Assertions.assertEquals("table-value", runtimeConfMap.get(TABLE_LOCAL_OPTION));
+    }
+
+    @Test
+    public void testRuntimeOptionsAreOnlySentToNativeReader() {
+        FlussTable table = new FlussTable(CATALOG, DB, TABLE, schema(), tableInfo(), new Configuration());
+
+        Assertions.assertFalse(table.isNativeReaderEnabled());
+        Assertions.assertFalse(table.toThrift(null).getFlussTable().isSetRuntime_options());
     }
 
     @Test

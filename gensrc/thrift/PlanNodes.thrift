@@ -376,6 +376,106 @@ struct TDeletionVectorDescriptor {
   5: optional i64 cardinality
 }
 
+// Bounded Fluss read mode. LOG_ONLY is an additive StarRocks integration mode
+// used by the Fluss table $rt suffix.
+enum TFlussReadMode {
+    UNION,
+    LAKE_ONLY,
+    LOG_ONLY
+}
+
+// Engine-neutral predicate subset accepted by the native Fluss UnionRead
+// kernel. Unsupported StarRocks expressions remain residual predicates.
+enum TFlussPredicateType {
+    ALWAYS_TRUE,
+    ALWAYS_FALSE,
+    EQUAL,
+    NOT_EQUAL,
+    LESS_THAN,
+    LESS_OR_EQUAL,
+    GREATER_THAN,
+    GREATER_OR_EQUAL,
+    IS_NULL,
+    IS_NOT_NULL,
+    IN,
+    NOT_IN,
+    AND,
+    OR,
+    NOT
+}
+
+enum TFlussLiteralType {
+    BOOLEAN,
+    INTEGER,
+    FLOATING,
+    STRING,
+    BINARY,
+    DECIMAL,
+    DATE,
+    TIMESTAMP_NTZ,
+    TIMESTAMP_LTZ
+}
+
+struct TFlussLiteral {
+    1: optional TFlussLiteralType literal_type
+    2: optional bool bool_value
+    3: optional i64 integer_value
+    4: optional double floating_value
+    5: optional string string_value
+    6: optional binary binary_value
+    // Canonical base-10 representation preserving precision and scale.
+    7: optional string decimal_value
+    // Days since 1970-01-01.
+    8: optional i32 date_value
+    // Microseconds since 1970-01-01T00:00:00Z.
+    9: optional i64 timestamp_micros
+}
+
+struct TFlussPredicate {
+    1: optional TFlussPredicateType predicate_type
+    2: optional string column_name
+    3: optional TFlussLiteral literal
+    4: optional list<TFlussLiteral> literals
+    5: optional list<TFlussPredicate> children
+}
+
+struct TFlussNativePlanRequest {
+    1: optional Types.TUniqueId query_id
+    2: optional string database_name
+    3: optional string table_name
+
+    // Values may contain credentials. They must not be logged or copied into
+    // TFlussNativeSplit.
+    4: optional map<string, string> runtime_options
+
+    // The reader on every execution BE must reconstruct the same projection
+    // and predicate used by the planning BE.
+    5: optional list<string> projected_fields
+    6: optional TFlussPredicate predicate
+    7: optional TFlussReadMode read_mode
+    8: optional i32 target_parallelism
+    9: optional i32 batch_size
+    10: optional i64 timeout_ms
+}
+
+struct TFlussNativeSplit {
+    // Opaque, versioned Fluss UnionRead split descriptor.
+    1: optional binary encoded_split
+    2: optional string split_id
+    3: optional i32 bucket_id
+    4: optional i32 descriptor_version
+    5: optional i64 partition_id
+    6: optional string partition_name
+    7: optional i64 estimated_rows
+    8: optional i64 estimated_bytes
+}
+
+struct TFlussNativePlanResult {
+    1: optional list<TFlussNativeSplit> splits
+    2: optional i64 estimated_rows
+    3: optional i64 estimated_bytes
+}
+
 // Hdfs scan range
 struct THdfsScanRange {
     // File name (not the full path).  The path is assumed to be relative to the
@@ -498,6 +598,23 @@ struct THdfsScanRange {
 
     // fluss split info
     42: optional string fluss_split_info
+
+    // whether to use the native C++/Rust UnionRead scanner for Fluss
+    43: optional bool use_fluss_native_reader
+
+    // bounded read mode understood by the native UnionRead scanner
+    44: optional TFlussReadMode fluss_read_mode
+
+    // Opaque split returned by a single native UnionRead planning operation.
+    // It contains no credentials.
+    45: optional binary fluss_native_split
+
+    // Exact predicate subset passed to the Fluss UnionRead reader. StarRocks
+    // still keeps unsupported expressions as residual predicates.
+    46: optional TFlussPredicate fluss_predicate
+
+    // Opaque identifier used only for profiles and diagnostics.
+    47: optional string fluss_split_id
 }
 
 struct TBinlogScanRange {

@@ -209,11 +209,13 @@ public:
     std::string_view get_runtime_conf() const;
     std::string_view get_time_zone() const;
     std::string_view get_catalog_name() const;
+    const std::map<std::string, std::string>& get_runtime_options() const;
 
 private:
     std::pmr::string _runtime_conf;
     std::pmr::string _time_zone;
     std::pmr::string _catalog_name;
+    std::map<std::string, std::string> _runtime_options;
 };
 
 class OdpsTableDescriptor : public HiveTableDescriptor {

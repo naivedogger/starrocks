@@ -665,9 +665,69 @@ VALUE_GUARD(ArrowTypeId, Date32ATGuard, at_is_date32, ArrowTypeId::DATE32)
 VALUE_GUARD(ArrowTypeId, Date64ATGuard, at_is_date64, ArrowTypeId::DATE64)
 VALUE_GUARD(ArrowTypeId, DateTimeATGuard, at_is_datetime, ArrowTypeId::TIMESTAMP)
 VALUE_GUARD(ArrowTypeId, DateATGuard, at_is_date, ArrowTypeId::DATE32, ArrowTypeId::DATE64)
+VALUE_GUARD(ArrowTypeId, TimeATGuard, at_is_time, ArrowTypeId::TIME32, ArrowTypeId::TIME64)
 
 VALUE_GUARD(ArrowTypeId, DateOrDateTimeATGuard, at_is_date_or_datetime, ArrowTypeId::DATE32, ArrowTypeId::DATE64,
             ArrowTypeId::TIMESTAMP)
+
+template <ArrowTypeId AT, LogicalType LT, bool is_nullable, bool is_strict>
+struct ArrowConverter<AT, LT, is_nullable, is_strict, TimeATGuard<AT>, TimeLTGuard<LT>> {
+    using ArrowType = ArrowTypeIdToType<AT>;
+    using ArrowArrayType = ArrowTypeIdToArrayType<AT>;
+    using ColumnType = RunTimeColumnType<LT>;
+
+    static Status apply(const arrow::Array* array, size_t array_start_idx, size_t num_elements, Column* column,
+                        size_t column_start_idx, [[maybe_unused]] uint8_t* null_data,
+                        [[maybe_unused]] Filter* chunk_filter, [[maybe_unused]] ArrowConvertContext* ctx,
+                        [[maybe_unused]] ConvertFuncTree* conv_func) {
+        const auto* concrete_array = down_cast<const ArrowArrayType*>(array);
+        const auto concrete_type = std::static_pointer_cast<ArrowType>(array->type());
+        auto* concrete_column = down_cast<ColumnType*>(column);
+        concrete_column->resize(column->size() + num_elements);
+        auto* data = &concrete_column->get_data().front() + column_start_idx;
+        const auto* arrow_data = concrete_array->raw_values() + array_start_idx;
+
+        double units_per_second;
+        switch (concrete_type->unit()) {
+        case arrow::TimeUnit::SECOND:
+            units_per_second = 1;
+            break;
+        case arrow::TimeUnit::MILLI:
+            units_per_second = 1000;
+            break;
+        case arrow::TimeUnit::MICRO:
+            units_per_second = 1000000;
+            break;
+        case arrow::TimeUnit::NANO:
+            units_per_second = 1000000000;
+            break;
+        default:
+            return Status::InternalError(strings::Substitute("Not support TimeUnit($0)", concrete_type->unit()));
+        }
+
+        for (size_t i = 0; i < num_elements; ++i) {
+            if constexpr (is_nullable) {
+                if (null_data[i] == DATUM_NULL) {
+                    data[i] = 0;
+                    continue;
+                }
+            }
+            data[i] = static_cast<double>(arrow_data[i]) / units_per_second;
+        }
+        return Status::OK();
+    }
+};
+
+static std::pair<int64_t, int64_t> split_timestamp_to_seconds_and_micros(int64_t value, int64_t units_per_second,
+                                                                         int64_t units_per_microsecond) {
+    int64_t seconds = value / units_per_second;
+    int64_t remainder = value % units_per_second;
+    if (remainder < 0) {
+        remainder += units_per_second;
+        --seconds;
+    }
+    return {seconds, remainder / units_per_microsecond};
+}
 
 template <ArrowTypeId AT, LogicalType LT, bool is_nullable, bool is_strict>
 struct ArrowConverter<AT, LT, is_nullable, is_strict, DateOrDateTimeATGuard<AT>, DateOrDateTimeLTGuard<LT>> {
@@ -758,7 +818,8 @@ struct ArrowConverter<AT, LT, is_nullable, is_strict, DateOrDateTimeATGuard<AT>,
                 }
             }
 
-            if (convert_one_datetime(data[i], arrow_data[i] / 1000, arrow_data[i] % 1000 * 1000, ctz)) {
+            auto [seconds, micros] = split_timestamp_to_seconds_and_micros(arrow_data[i], 1000, 1);
+            if (convert_one_datetime(data[i], seconds, micros * 1000, ctz)) {
                 return Status::InternalError(strings::Substitute("Illegal timestamp value($0)", arrow_data[i]));
             }
         }
@@ -775,7 +836,8 @@ struct ArrowConverter<AT, LT, is_nullable, is_strict, DateOrDateTimeATGuard<AT>,
                 }
             }
 
-            if (convert_one_datetime(data[i], arrow_data[i] / 1000000, arrow_data[i] % 1000000, ctz)) {
+            auto [seconds, micros] = split_timestamp_to_seconds_and_micros(arrow_data[i], 1000000, 1);
+            if (convert_one_datetime(data[i], seconds, micros, ctz)) {
                 return Status::InternalError(strings::Substitute("Illegal timestamp value($0)", arrow_data[i]));
             }
         }
@@ -792,7 +854,8 @@ struct ArrowConverter<AT, LT, is_nullable, is_strict, DateOrDateTimeATGuard<AT>,
                 }
             }
 
-            if (convert_one_datetime(data[i], arrow_data[i] / 1000000000, arrow_data[i] % 1000000000 / 1000, ctz)) {
+            auto [seconds, micros] = split_timestamp_to_seconds_and_micros(arrow_data[i], 1000000000, 1000);
+            if (convert_one_datetime(data[i], seconds, micros, ctz)) {
                 return Status::InternalError(strings::Substitute("Illegal timestamp value($0)", arrow_data[i]));
             }
         }
@@ -1169,6 +1232,8 @@ static const std::unordered_map<int32_t, ConvertFunc> global_optimized_arrow_con
         ARROW_CONV_ENTRY(ArrowTypeId::LARGE_BINARY, TYPE_VARBINARY, TYPE_CHAR, TYPE_VARCHAR),
         ARROW_CONV_ENTRY(ArrowTypeId::DATE32, TYPE_DATE, TYPE_DATETIME, TYPE_JSON),
         ARROW_CONV_ENTRY(ArrowTypeId::DATE64, TYPE_DATE, TYPE_DATETIME, TYPE_JSON),
+        ARROW_CONV_ENTRY(ArrowTypeId::TIME32, TYPE_TIME),
+        ARROW_CONV_ENTRY(ArrowTypeId::TIME64, TYPE_TIME),
         ARROW_CONV_ENTRY(ArrowTypeId::TIMESTAMP, TYPE_DATE, TYPE_DATETIME, TYPE_JSON),
         ARROW_CONV_ENTRY(ArrowTypeId::DECIMAL, TYPE_DECIMALV2, TYPE_DECIMAL32, TYPE_DECIMAL64, TYPE_DECIMAL128,
                          TYPE_DECIMAL256),

@@ -62,6 +62,7 @@ import com.starrocks.proto.PFetchArrowSchemaResult;
 import com.starrocks.proto.PFetchDataResult;
 import com.starrocks.proto.PGetFileSchemaResult;
 import com.starrocks.proto.PListFailPointResponse;
+import com.starrocks.proto.PPlanFlussUnionReadResult;
 import com.starrocks.proto.PProcessDictionaryCacheRequest;
 import com.starrocks.proto.PProcessDictionaryCacheResult;
 import com.starrocks.proto.PProxyRequest;
@@ -109,6 +110,7 @@ import com.starrocks.rpc.PExecBatchPlanFragmentsRequest;
 import com.starrocks.rpc.PExecShortCircuitRequest;
 import com.starrocks.rpc.PGetFileSchemaRequest;
 import com.starrocks.rpc.PListFailPointRequest;
+import com.starrocks.rpc.PPlanFlussUnionReadRequest;
 import com.starrocks.system.Backend;
 import com.starrocks.thrift.BackendService;
 import com.starrocks.thrift.FrontendService;
@@ -1069,6 +1071,11 @@ public class PseudoBackend {
 
         @Override
         public Future<PGetFileSchemaResult> getFileSchema(PGetFileSchemaRequest request) {
+            throw new org.apache.commons.lang.NotImplementedException("TODO");
+        }
+
+        @Override
+        public Future<PPlanFlussUnionReadResult> planFlussUnionRead(PPlanFlussUnionReadRequest request) {
             throw new org.apache.commons.lang.NotImplementedException("TODO");
         }
 

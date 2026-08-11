@@ -277,7 +277,9 @@ FlussTableDescriptor::FlussTableDescriptor(const TTableDescriptor& tdesc, Object
         : HiveTableDescriptor(tdesc, pool, mr),
           _runtime_conf(tdesc.flussTable.runtime_conf, mr),
           _time_zone(tdesc.flussTable.time_zone, mr),
-          _catalog_name(tdesc.flussTable.catalog_name, mr) {}
+          _catalog_name(tdesc.flussTable.catalog_name, mr),
+          _runtime_options(tdesc.flussTable.__isset.runtime_options ? tdesc.flussTable.runtime_options
+                                                                    : std::map<std::string, std::string>()) {}
 
 std::string_view FlussTableDescriptor::get_runtime_conf() const {
     return _runtime_conf;
@@ -289,6 +291,10 @@ std::string_view FlussTableDescriptor::get_time_zone() const {
 
 std::string_view FlussTableDescriptor::get_catalog_name() const {
     return _catalog_name;
+}
+
+const std::map<std::string, std::string>& FlussTableDescriptor::get_runtime_options() const {
+    return _runtime_options;
 }
 
 OdpsTableDescriptor::OdpsTableDescriptor(const TTableDescriptor& tdesc, ObjectPool* pool, std::pmr::memory_resource* mr)

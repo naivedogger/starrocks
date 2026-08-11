@@ -1040,7 +1040,7 @@
         "connector/connector_registry.h",
         "exec/exec_env.h"
       ],
-      "allowed_target_deps": ["ConnectorCommon", "ConnectorPrimitive", "ComputeEnv", "Cache", "StoragePrimitive", "ExecPrimitive", "Expr", "Runtime", "Platform", "Formats", "FormatCore", "FormatCsv", "FormatJson", "FormatAvro", "FormatOrc", "FormatParquet", "FileSystem", "IO", "ColumnSortCore", "ChunkCore", "ColumnCore", "Types", "Common", "Base", "Gutil", "StarRocksGen"],
+      "allowed_target_deps": ["ConnectorCommon", "ConnectorPrimitive", "ComputeEnv", "Cache", "StoragePrimitive", "ExecPrimitive", "Expr", "Runtime", "Platform", "Formats", "FormatCore", "FormatCsv", "FormatJson", "FormatAvro", "FormatOrc", "FormatParquet", "FileSystem", "IO", "ColumnSortCore", "ChunkCore", "ColumnCore", "Types", "Common", "Base", "Gutil", "StarRocksGen", "FlussCpp::fluss_cpp"],
       "allowed_test_targets": ["connector_hive_test"],
       "allowed_test_link_deps": ["ConnectorHive", "ConnectorCommon", "ConnectorPrimitive", "ComputeEnv", "Cache", "StoragePrimitive", "ExecPrimitive", "Expr", "Runtime", "Platform", "Formats", "FormatCore", "FormatCsv", "FormatJson", "FormatAvro", "FormatOrc", "FormatParquet", "FileSystem", "IO", "ColumnSortCore", "ChunkCore", "ColumnCore", "Types", "Common", "Base", "Gutil", "StarRocksGen"],
       "remediation": "Keep ConnectorHive limited to Hive-compatible connector scans and sinks over lower connector, compute, runtime, format, and filesystem modules; keep registration in ModuleBootstrap and avoid full Exec or concrete Storage dependencies."
@@ -1565,6 +1565,7 @@
         "StarRocksGen",
         "Connector",
         "ConnectorFile",
+        "ConnectorHive",
         "ConnectorPrimitive",
         "Exec",
         "Formats",

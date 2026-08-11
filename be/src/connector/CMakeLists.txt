@@ -87,6 +87,19 @@ target_link_libraries(ConnectorHive PUBLIC
 
 target_link_libraries(ConnectorHive PRIVATE Formats)
 
+if (WITH_CONNECTOR_FLUSS)
+    target_sources(ConnectorHive PRIVATE
+            hive/scanner/fluss_arrow_converter.cpp
+            hive/scanner/fluss_native_plan.cpp
+            hive/scanner/fluss_native_scanner.cpp
+            hive/scanner/fluss_native_utils.cpp
+    )
+    target_compile_definitions(ConnectorHive PRIVATE STARROCKS_WITH_CONNECTOR_FLUSS)
+    target_link_libraries(ConnectorHive PRIVATE
+            FlussCpp::fluss_cpp
+    )
+endif()
+
 ADD_BE_LIB(ConnectorIceberg
         iceberg/iceberg_connector.cpp
         iceberg/iceberg_chunk_sink.cpp

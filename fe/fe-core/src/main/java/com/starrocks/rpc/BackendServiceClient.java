@@ -48,6 +48,7 @@ import com.starrocks.proto.PExecPlanFragmentResult;
 import com.starrocks.proto.PFetchDataResult;
 import com.starrocks.proto.PGetFileSchemaResult;
 import com.starrocks.proto.PListFailPointResponse;
+import com.starrocks.proto.PPlanFlussUnionReadResult;
 import com.starrocks.proto.PPlanFragmentCancelReason;
 import com.starrocks.proto.PProcessDictionaryCacheRequest;
 import com.starrocks.proto.PProcessDictionaryCacheResult;
@@ -294,6 +295,18 @@ public class BackendServiceClient {
             return service.getFileSchema(request);
         } catch (Throwable e) {
             LOG.warn("failed to get file schema, address={}:{}", address.getHostname(), address.getPort(), e);
+            throw new RpcException(address.hostname, e.getMessage());
+        }
+    }
+
+    public Future<PPlanFlussUnionReadResult> planFlussUnionRead(
+            TNetworkAddress address, PPlanFlussUnionReadRequest request) throws RpcException {
+        try {
+            final PBackendService service = BrpcProxy.getBackendService(address);
+            return service.planFlussUnionRead(request);
+        } catch (Throwable e) {
+            LOG.warn("failed to plan Fluss UnionRead, address={}:{}",
+                    address.getHostname(), address.getPort(), e);
             throw new RpcException(address.hostname, e.getMessage());
         }
     }

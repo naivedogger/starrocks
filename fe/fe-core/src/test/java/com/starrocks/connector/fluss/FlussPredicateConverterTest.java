@@ -23,6 +23,9 @@ import com.starrocks.sql.optimizer.operator.scalar.InPredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.IsNullPredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.LikePredicateOperator;
 import com.starrocks.sql.optimizer.operator.scalar.ScalarOperator;
+import com.starrocks.thrift.TFlussLiteralType;
+import com.starrocks.thrift.TFlussPredicate;
+import com.starrocks.thrift.TFlussPredicateType;
 import com.starrocks.type.Type;
 import com.starrocks.type.TypeFactory;
 import org.apache.fluss.predicate.CompoundPredicate;
@@ -68,7 +71,8 @@ public class FlussPredicateConverterTest {
             new DataField("dt", DataTypes.DATE()),
             new DataField("ts", DataTypes.TIMESTAMP()),
             new DataField("ts_ltz", DataTypes.TIMESTAMP_LTZ()),
-            new DataField("price", DataTypes.DECIMAL(10, 2))));
+            new DataField("price", DataTypes.DECIMAL(10, 2)),
+            new DataField("score", DataTypes.FLOAT())));
 
     private static final ColumnRefOperator ID =
             new ColumnRefOperator(0, com.starrocks.type.IntegerType.INT, "id", true, false);
@@ -84,6 +88,8 @@ public class FlussPredicateConverterTest {
             new ColumnRefOperator(5, com.starrocks.type.DateType.DATETIME, "ts_ltz", true, false);
     private static final ColumnRefOperator PRICE =
             new ColumnRefOperator(6, TypeFactory.createUnifiedDecimalType(10, 2), "price", true, false);
+    private static final ColumnRefOperator SCORE =
+            new ColumnRefOperator(7, com.starrocks.type.FloatType.FLOAT, "score", true, false);
 
     private static final FlussPredicateConverter CONVERTER =
             new FlussPredicateConverter(ROW_TYPE, ZoneOffset.UTC);
@@ -315,6 +321,29 @@ public class FlussPredicateConverterTest {
                 assertLeaf(conjuncts.get(0), NotEqual.class, 2, "flag").literals().get(0));
         Assertions.assertEquals(false,
                 assertLeaf(conjuncts.get(1), NotEqual.class, 2, "flag").literals().get(0));
+    }
+
+    @Test
+    public void testNativePredicateTransportSupportsInFloatAndDecimal() {
+        FlussNativePredicateConverter nativeConverter =
+                new FlussNativePredicateConverter(ROW_TYPE, ZoneOffset.UTC);
+
+        TFlussPredicate in = nativeConverter.convert(new InPredicateOperator(
+                false, Arrays.asList(NAME, ConstantOperator.createVarchar("alice"),
+                        ConstantOperator.createVarchar("bob"))));
+        Assertions.assertEquals(TFlussPredicateType.OR, in.getPredicate_type());
+        Assertions.assertEquals(2, in.getChildrenSize());
+
+        TFlussPredicate score = nativeConverter.convert(new BinaryPredicateOperator(
+                BinaryType.GT, SCORE, ConstantOperator.createFloat(1.5)));
+        Assertions.assertEquals(TFlussLiteralType.FLOATING, score.getLiteral().getLiteral_type());
+        Assertions.assertEquals(1.5, score.getLiteral().getFloating_value(), 0.0);
+
+        TFlussPredicate price = nativeConverter.convert(new BinaryPredicateOperator(
+                BinaryType.EQ, PRICE, ConstantOperator.createDecimal(
+                        new BigDecimal("12.34"), TypeFactory.createUnifiedDecimalType(10, 2))));
+        Assertions.assertEquals(TFlussLiteralType.DECIMAL, price.getLiteral().getLiteral_type());
+        Assertions.assertEquals("12.34", price.getLiteral().getDecimal_value());
     }
 
     @Test
