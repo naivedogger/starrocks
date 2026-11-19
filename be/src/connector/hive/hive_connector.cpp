@@ -39,6 +39,9 @@
 #include "connector/hive/scanner/hdfs_scanner_partition.h"
 #include "connector/hive/scanner/hdfs_scanner_text.h"
 #include "connector/hive/scanner/jni_scanner.h"
+#ifdef USE_FLUSS_UNION
+#include "connector/hive/scanner/fluss_native_scanner.h"
+#endif
 #include "exprs/chunk_predicate_evaluator.h"
 #include "exprs/column_access_path_resolver.h"
 #include "exprs/expr.h"
@@ -198,7 +201,7 @@ Status HiveDataSource::open(RuntimeState* state) {
             state->query_options().__isset.enable_cache_select && state->query_options().enable_cache_select;
 
     // Check that the system meets the requirements for enabling DataCache
-    if (BlockCache::instance()->available()) {
+    if (auto* cache = BlockCache::instance(); cache != nullptr && cache->available()) {
         // setup priority & ttl seconds
         int8_t datacache_priority = 0;
         int64_t datacache_ttl_seconds = 0;
@@ -866,6 +869,9 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
         }
     }
 
+    if (scan_range.__isset.fluss_bucket_task && !scan_range.fluss_bucket_task.baseline_files.empty()) {
+        native_file_path = scan_range.fluss_bucket_task.baseline_files.front().path;
+    }
     const auto& hdfs_scan_node = _provider->_hdfs_scan_node;
     const int32_t plan_node_id = _provider->_plan_node_id;
     _cloud_configuration = _provider->_cloud_configuration.get(
@@ -990,7 +996,13 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
                                                             .hive_table = _scanner_ctx.hive_table,
                                                             .scan_range = &scan_range,
                                                             .scan_node = &hdfs_scan_node};
-    if (_scanner_ctx.datacache_options.enable_cache_select) {
+    if (scan_range.__isset.fluss_append_task || scan_range.__isset.fluss_bucket_task) {
+#ifdef USE_FLUSS_UNION
+        scanner = new FlussNativeScanner();
+#else
+        return Status::NotSupported("This BE was built without the experimental Fluss Rust reader");
+#endif
+    } else if (_scanner_ctx.datacache_options.enable_cache_select) {
         scanner = new CacheSelectScanner();
     } else if (_scanner_ctx.format_scan_context.options.use_partition_column_value_only) {
         scanner = new HdfsPartitionScanner();
@@ -1003,6 +1015,7 @@ Status HiveDataSource::_init_scanner(RuntimeState* state) {
         scanner = create_paimon_jni_scanner(jni_scanner_create_options).release();
     } else if (use_fluss_jni_reader) {
         scanner = create_fluss_jni_scanner(jni_scanner_create_options).release();
+        _runtime_profile->add_info_string("FlussReader", "jni");
     } else if (use_hudi_jni_reader) {
         scanner = create_hudi_jni_scanner(jni_scanner_create_options).release();
     } else if (use_odps_jni_reader) {

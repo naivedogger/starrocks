@@ -361,3 +361,13 @@ if (WITH_CONNECTOR_JDBC)
             libxml2
     )
 endif()
+
+# Experimental Fluss Rust reader; existing builds keep the JNI path.
+if (DEFINED ENV{FLUSS_UNION_INCLUDE_DIR})
+    target_sources(ConnectorHive PRIVATE
+            hive/scanner/fluss_native_scanner.cpp
+            hive/scanner/fluss_arrow_converter.cpp
+            hive/scanner/fluss_baseline_reader.cpp)
+    target_include_directories(ConnectorHive PRIVATE "$ENV{FLUSS_UNION_INCLUDE_DIR}")
+    target_compile_definitions(ConnectorHive PRIVATE USE_FLUSS_UNION)
+endif()

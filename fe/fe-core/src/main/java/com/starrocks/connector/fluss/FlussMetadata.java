@@ -44,6 +44,7 @@ import com.starrocks.sql.optimizer.statistics.ColumnStatistic;
 import com.starrocks.sql.optimizer.statistics.Statistics;
 import com.starrocks.type.Type;
 import org.apache.fluss.client.admin.Admin;
+import org.apache.fluss.client.admin.OffsetSpec;
 import org.apache.fluss.client.initializer.BucketOffsetsRetrieverImpl;
 import org.apache.fluss.client.initializer.LatestOffsetsInitializer;
 import org.apache.fluss.client.initializer.OffsetsInitializer;
@@ -66,12 +67,14 @@ import org.apache.logging.log4j.Logger;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -290,8 +293,69 @@ public class FlussMetadata implements ConnectorMetadata {
         return tableName.endsWith(RT_TABLE_SUFFIX);
     }
 
+    private boolean isNativeRead(FlussTable table) {
+        var options = table.buildRuntimeConf().toMap();
+        String key = table.getTableInfo().hasPrimaryKey() ? "native.pk.enabled" : "native.append.enabled";
+        return Boolean.parseBoolean(options.getOrDefault(key, "false"));
+    }
+
     @Override
     public List<RemoteFileInfo> getRemoteFiles(Table table, GetRemoteFilesParams params) {
+        FlussTable flussTable = (FlussTable) table;
+        if (isNativeRead(flussTable) && flussTable.isUnPartitioned()
+                && !hasReadModeSuffix(flussTable.getCatalogTableName())) {
+            ConnectContext context = ConnectContext.get();
+            if (context != null && context.getQueryId() != null) {
+                NativeReads reads = nativeReads(context);
+                TableInfo info = flussTable.getTableInfo();
+                NativeRead frozen = reads.tables.computeIfAbsent(new NativeReadKey(catalogName, info.getTablePath()),
+                        ignored -> new NativeRead(info, planRemoteFiles(flussTable, params)));
+                if (info.getTableId() != frozen.info().getTableId()
+                        || info.getSchemaId() != frozen.info().getSchemaId()
+                        || info.getModifiedTime() != frozen.info().getModifiedTime()) {
+                    throw new StarRocksConnectorException("Fluss table changed after capturing its read boundary: %s",
+                            info.getTablePath());
+                }
+                return frozen.files();
+            }
+        }
+        return planRemoteFiles(flussTable, params);
+    }
+
+    private record NativeReadKey(String catalog, TablePath table) { }
+
+    private record NativeRead(TableInfo info, List<RemoteFileInfo> files) { }
+
+    // StatementPlanner disposes connector metadata after each plan. Keep only
+    // frozen inputs on the query lifecycle, so a retry cannot capture new offsets.
+    private static final class NativeReads implements ConnectContext.Listener {
+        private final UUID queryId;
+        private final Map<NativeReadKey, NativeRead> tables = new ConcurrentHashMap<>();
+
+        private NativeReads(UUID queryId) {
+            this.queryId = queryId;
+        }
+
+        @Override
+        public void onQueryFinished(ConnectContext context) {
+            tables.clear();
+        }
+    }
+
+    private static NativeReads nativeReads(ConnectContext context) {
+        synchronized (context) {
+            for (ConnectContext.Listener listener : context.getListeners()) {
+                if (listener instanceof NativeReads reads && reads.queryId.equals(context.getQueryId())) {
+                    return reads;
+                }
+            }
+            NativeReads reads = new NativeReads(context.getQueryId());
+            context.registerListener(reads);
+            return reads;
+        }
+    }
+
+    private List<RemoteFileInfo> planRemoteFiles(Table table, GetRemoteFilesParams params) {
         RemoteFileInfo remoteFileInfo = new RemoteFileInfo();
         FlussTable flussTable = (FlussTable) table;
         TableInfo tableInfo = flussTable.getTableInfo();
@@ -330,7 +394,7 @@ public class FlussMetadata implements ConnectorMetadata {
                 createLakeSource(flussTable.getTableInfo().getTablePath(), flussTable.buildRuntimeConf().toMap());
         try {
             lakePredicates = convertLakePredicates(flussTable, params.getPredicate());
-            if (!lakePredicates.isEmpty()) {
+            if (!lakePredicates.isEmpty() && !isNativeRead(flussTable)) {
                 lakeSource.withFilters(lakePredicates);
             }
         } catch (Exception e) {
@@ -363,6 +427,28 @@ public class FlussMetadata implements ConnectorMetadata {
                 new LatestOffsetsInitializer(), tableInfo.getNumBuckets(), listPartitionSupplier);
         try {
             splits = lakeSplitGenerator.generateHybridLakeFlussSplits();
+            if (splits != null && !tableInfo.hasPrimaryKey() && Boolean.parseBoolean(
+                    flussTable.buildRuntimeConf().toMap().getOrDefault("native.append.enabled", "false"))) {
+                if (!flussTable.isUnPartitioned()) {
+                    throw new IllegalArgumentException("Native append validation requires an unpartitioned log table");
+                }
+                List<SourceSplitBase> frozen = new ArrayList<>();
+                for (SourceSplitBase split : splits) {
+                    if (split instanceof LogSplit && ((LogSplit) split).getStartingOffset() < 0) {
+                        LogSplit log = (LogSplit) split;
+                        int bucket = log.getTableBucket().getBucket();
+                        long start = admin.listOffsets(identifier, Collections.singletonList(bucket),
+                                new OffsetSpec.EarliestSpec())
+                                .bucketResult(bucket).get();
+                        frozen.add(new LogSplit(log.getTableBucket(), log.getPartitionName(), start,
+                                log.getStoppingOffset().orElseThrow(
+                                        () -> new IllegalArgumentException("Unbounded native log task"))));
+                    } else {
+                        frozen.add(split);
+                    }
+                }
+                splits = frozen;
+            }
         } catch (Exception e) {
             LOG.error("Failed to get Fluss splits for table {}.{}.{}.",
                     catalogName, flussTable.getCatalogDBName(), flussTable.getCatalogTableName(), e);

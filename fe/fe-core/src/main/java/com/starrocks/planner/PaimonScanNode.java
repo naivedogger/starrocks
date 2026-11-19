@@ -42,7 +42,6 @@ import com.starrocks.thrift.THdfsFileFormat;
 import com.starrocks.thrift.THdfsScanNode;
 import com.starrocks.thrift.THdfsScanRange;
 import com.starrocks.thrift.TNetworkAddress;
-import com.starrocks.thrift.TPaimonDeletionFile;
 import com.starrocks.thrift.TPlanNode;
 import com.starrocks.thrift.TPlanNodeType;
 import com.starrocks.thrift.TScanRange;
@@ -234,88 +233,13 @@ public class PaimonScanNode extends ScanNode {
         Tracers.record(EXTERNAL, prefix + "readBytes", String.valueOf(deletionVectorReaderScanRange));
     }
 
-    private THdfsFileFormat fromType(String type) {
-        THdfsFileFormat tHdfsFileFormat;
-        switch (type) {
-            case "orc":
-                tHdfsFileFormat = THdfsFileFormat.ORC;
-                break;
-            case "parquet":
-                tHdfsFileFormat = THdfsFileFormat.PARQUET;
-                break;
-            default:
-                tHdfsFileFormat = THdfsFileFormat.UNKNOWN;
-        }
-        return tHdfsFileFormat;
-    }
-
     public void splitRawFileScanRangeLocations(RawFile rawFile, @Nullable DeletionFile deletionFile) {
-        long splitSize = ConnectContext.get().getSessionVariable().getConnectorMaxSplitSize();
-        // Guard against invalid values: 0 or negative
-        if (splitSize <= 0) {
-            splitSize = SessionVariable.DEFAULT_SESSION_VARIABLE.getConnectorMaxSplitSize();
-        }
-        long totalSize = rawFile.length();
-        long offset = rawFile.offset();
-        boolean needSplit = totalSize > splitSize;
-        if (needSplit) {
-            splitScanRangeLocations(rawFile, offset, totalSize, splitSize, deletionFile);
-        } else {
-            addRawFileScanRangeLocations(rawFile, deletionFile);
-        }
+        PaimonRawScanRanges.addFile(scanRangeLocationsList, rawFile, deletionFile);
     }
 
-    public void splitScanRangeLocations(RawFile rawFile,
-                                        long offset,
-                                        long length,
-                                        long splitSize,
-                                        @Nullable DeletionFile deletionFile) {
-        long remainingBytes = length;
-        do {
-            if (remainingBytes < 2 * splitSize) {
-                addRawFileScanRangeLocations(rawFile, offset + length - remainingBytes, remainingBytes, deletionFile);
-                remainingBytes = 0;
-            } else {
-                addRawFileScanRangeLocations(rawFile, offset + length - remainingBytes, splitSize, deletionFile);
-                remainingBytes -= splitSize;
-            }
-        } while (remainingBytes > 0);
-    }
-
-    private void addRawFileScanRangeLocations(RawFile rawFile, @Nullable DeletionFile deletionFile) {
-        addRawFileScanRangeLocations(rawFile, rawFile.offset(), rawFile.length(), deletionFile);
-    }
-
-    private void addRawFileScanRangeLocations(RawFile rawFile,
-                                              long offset,
-                                              long length,
-                                              @Nullable DeletionFile deletionFile) {
-        TScanRangeLocations scanRangeLocations = new TScanRangeLocations();
-
-        THdfsScanRange hdfsScanRange = new THdfsScanRange();
-        hdfsScanRange.setUse_paimon_jni_reader(false);
-        hdfsScanRange.setFull_path(rawFile.path());
-        hdfsScanRange.setOffset(offset);
-        hdfsScanRange.setFile_length(rawFile.length());
-        hdfsScanRange.setLength(length);
-        hdfsScanRange.setFile_format(fromType(rawFile.format()));
-
-        if (null != deletionFile) {
-            TPaimonDeletionFile paimonDeletionFile = new TPaimonDeletionFile();
-            paimonDeletionFile.setPath(deletionFile.path());
-            paimonDeletionFile.setOffset(deletionFile.offset());
-            paimonDeletionFile.setLength(deletionFile.length());
-            hdfsScanRange.setPaimon_deletion_file(paimonDeletionFile);
-        }
-
-        TScanRange scanRange = new TScanRange();
-        scanRange.setHdfs_scan_range(hdfsScanRange);
-        scanRangeLocations.setScan_range(scanRange);
-
-        TScanRangeLocation scanRangeLocation = new TScanRangeLocation(new TNetworkAddress("-1", -1));
-        scanRangeLocations.addToLocations(scanRangeLocation);
-
-        scanRangeLocationsList.add(scanRangeLocations);
+    public void splitScanRangeLocations(RawFile rawFile, long offset, long length, long splitSize,
+                                       @Nullable DeletionFile deletionFile) {
+        PaimonRawScanRanges.addRanges(scanRangeLocationsList, rawFile, offset, length, splitSize, deletionFile);
     }
 
     private void addRawSplitScanRangeLocations(DataSplit split) {

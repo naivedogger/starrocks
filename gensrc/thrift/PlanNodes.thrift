@@ -431,6 +431,44 @@ struct THdfsScanRangeExt {
 }
 
 // Hdfs scan range
+// Engine-owned frozen inputs for the experimental Fluss append reader.
+struct TFlussLogRange {
+    1: optional i32 bucket_id
+    2: optional i64 start_offset
+    3: optional i64 stop_offset
+    4: optional bool has_lake_baseline
+}
+
+struct TFlussAppendTask {
+    1: optional i64 table_id
+    2: optional i32 schema_id
+    3: optional i64 modified_time
+    4: optional i64 snapshot_id
+    5: optional i64 partition_id
+    6: optional i32 bucket_id
+    7: optional i64 start_offset
+    8: optional i64 stop_offset
+    9: optional map<string, string> runtime_options
+}
+
+struct TFlussLakeFile {
+    1: optional string path
+    2: optional i64 offset
+    3: optional i64 length
+    4: optional i64 file_length
+    5: optional Descriptors.THdfsFileFormat format
+    6: optional TPaimonDeletionFile deletion_file
+}
+
+struct TFlussBucketTask {
+    1: optional TFlussAppendTask source
+    2: optional list<TFlussLogRange> log_ranges
+    // Present only when the entire bucket baseline is raw-readable. An empty
+    // list is a known empty baseline; absence selects the default lake reader.
+    3: optional list<TFlussLakeFile> baseline_files
+    4: optional list<Descriptors.TSlotDescriptor> baseline_slots
+}
+
 struct THdfsScanRange {
     // File name (not the full path).  The path is assumed to be relative to the
     // 'location' of the THdfsPartition referenced by partition_id.
@@ -563,6 +601,9 @@ struct THdfsScanRange {
     // Parquet encryption info for encrypted Iceberg files. 44 and 45 are taken above, so this
     // uses 46. Never reuse an ordinal: it corrupts the wire format between mixed-version FE/BE.
     46: optional TParquetEncryptionInfo parquet_encryption_info
+
+    47: optional TFlussAppendTask fluss_append_task
+    48: optional TFlussBucketTask fluss_bucket_task
 }
 
 struct TBinlogScanRange {

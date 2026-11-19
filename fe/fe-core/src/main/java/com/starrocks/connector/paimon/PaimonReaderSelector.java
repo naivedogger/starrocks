@@ -198,7 +198,7 @@ public final class PaimonReaderSelector {
 
     // ==================== SR raw-file selection ====================
 
-    private boolean canUseStarRocksRawFile(Split split) {
+    public boolean canUseStarRocksRawFile(Split split) {
         DataSplit data = PaimonSplitUtils.getDataSplit(split).orElse(null);
         if (data == null || PaimonSplitUtils.isGlobalIndexSplit(split)) {
             return false;
